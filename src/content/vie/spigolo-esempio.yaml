@@ -1,0 +1,38 @@
+# Seconda via di esempio (inventata): una via lunga semplice, senza schizzo.
+# Cancellala o modificala dall'editor quando inserisci le tue vie.
+ordine: 5
+type: multipitch
+sector: parete-esempio
+sectorLabel: Parete di esempio — Spigolo
+name: Spigolo di Esempio
+openers: Apritori di esempio (2021)
+gradeMax: IV
+gradeObbl: III+
+difficultyLevel: facile
+length: 70 m
+pitchesCount: 2
+protectionType: Soste attrezzate, protezioni veloci
+protectionCategory: trad
+exposure: Ovest
+climbTime: 1h 30m
+descentTime: 15 min a piedi
+gear: Friend medi, cordini, corda da 60 m
+gps:
+  lat: 42.50201
+  lng: 12.90012
+  note: Attacco dello spigolo (coordinate di esempio)
+parking: parcheggio-esempio
+summary: "Seconda scheda inventata, più semplice: una via lunga facile, senza schizzo. Utile per vedere come appare una scheda con pochi dati."
+approach: Dal parcheggio seguire il sentiero fino al bivio e salire a sinistra fino alla base dello spigolo (15 min). Testo di esempio.
+descent: Scendere a piedi per il versante opposto (15 min). Testo di esempio.
+pitches:
+  - num: L1
+    grade: III+
+    length: 35 m
+    bolts: Sosta attrezzata
+    desc: Seguire lo spigolo su roccia articolata. Testo di esempio.
+  - num: L2
+    grade: IV
+    length: 35 m
+    bolts: Sosta attrezzata
+    desc: Breve muretto e poi rocce facili fino in cima. Testo di esempio.

@@ -1,0 +1,125 @@
+# Via di esempio (inventata): mostra tutti i campi di una via lunga.
+# Cancellala o modificala dall'editor quando inserisci le tue vie.
+# Il nome del file (via-esempio) è l'indirizzo della scheda: /via/via-esempio/
+ordine: 10
+type: multipitch
+sector: parete-esempio
+sectorLabel: Parete di esempio — Settore centrale
+name: Via di Esempio
+openers: Apritori di esempio (2020)
+gradeMax: V+
+gradeObbl: IV+
+overallGrade: D
+difficultyLevel: medio
+length: 120 m
+pitchesCount: 3
+protectionType: Spit e soste attrezzate
+protectionCategory: sport
+exposure: Sud
+climbTime: 2h
+descentTime: 20 min a piedi
+gear: 12 rinvii, cordini, corda da 60 m
+season: Primavera - Autunno
+altitude: 900 m s.l.m.
+gps:
+  lat: 42.50124
+  lng: 12.90328
+  note: Attacco della via (coordinate di esempio)
+parking: parcheggio-esempio
+photo:
+  src: ../../assets/foto/parete-esempio.jpg
+  caption: La parete d'esempio vista dal sentiero (disegno)
+gallery:
+  - src: ../../assets/foto/panorama-esempio.jpg
+    caption: Panorama dalla cima (disegno)
+summary: Scheda inventata per mostrare come appare una via lunga nella guida. Sostituiscila con le tue vie usando l'editor.
+approach: Dal parcheggio seguire il sentiero nel bosco fino alla base della parete (15 min). Testo di esempio.
+descent: Dalla cima seguire la traccia verso destra e scendere nel canale fino all'attacco (20 min). Testo di esempio.
+approachTrack:
+  - - 42.49985
+    - 12.90102
+  - - 42.50021
+    - 12.90161
+  - - 42.50064
+    - 12.90224
+  - - 42.50102
+    - 12.90287
+  - - 42.50124
+    - 12.90328
+descentTrack:
+  - - 42.50231
+    - 12.90391
+  - - 42.50198
+    - 12.90442
+  - - 42.50152
+    - 12.90431
+  - - 42.50124
+    - 12.90328
+sketchParts:
+  - photo:
+      src: ../../assets/foto/parete-esempio.jpg
+      zoom: 1
+      ox: 0
+      oy: 0
+    route:
+      - - 112
+        - 205
+      - - 116
+        - 170
+      - - 121
+        - 140
+      - - 128
+        - 112
+      - - 126
+        - 84
+      - - 131
+        - 58
+      - - 134
+        - 34
+    lines:
+      - kind: discesa
+        points:
+          - - 140
+            - 32
+          - - 168
+            - 60
+          - - 182
+            - 110
+          - - 190
+            - 170
+    stations:
+      - x: 112
+        y: 205
+        label: Attacco
+        kind: attacco
+      - x: 121
+        y: 140
+        label: S1
+        kind: sosta
+        pitchIndex: 0
+      - x: 126
+        y: 84
+        label: S2
+        kind: sosta
+        pitchIndex: 1
+      - x: 134
+        y: 34
+        label: S3
+        kind: sosta
+        pitchIndex: 2
+pitches:
+  - num: L1
+    grade: IV+
+    length: 40 m
+    bolts: 6 spit
+    desc: Placca appoggiata e poi diedro fino a un terrazzino. Testo di esempio.
+  - num: L2
+    grade: V+
+    length: 45 m
+    bolts: 8 spit
+    desc: Muro verticale a buone prese, passo chiave sotto il piccolo tetto. Testo di esempio.
+  - num: L3
+    grade: IV
+    length: 35 m
+    bolts: 4 spit
+    desc: Cresta facile fino in cima. Testo di esempio.

@@ -1,0 +1,387 @@
+# Guida di arrampicata — modello pronto all'uso
+
+Un modello per pubblicare **la tua guida di arrampicata** come sito web e app per telefono,
+gratis, su GitHub Pages: vie lunghe con schizzo e tiri, falesie con settori e foto delle vie,
+mappa, meteo e sole sulla parete, scheda da stampare, «Le mie salite», funzionamento **senza
+rete**. Si aggiorna da un **editor web protetto da password**, anche dal telefono, senza
+scrivere codice.
+
+I contenuti presenti (via, spigolo, falesia, settore, capitoli e disegni) sono **di esempio e
+inventati**: servono a vedere come funziona tutto e vanno sostituiti con i tuoi.
+
+## Come creare la tua guida (circa 15 minuti)
+
+Serve solo un account GitHub gratuito.
+
+1. **Crea la tua copia.** In alto in questa pagina premi **Use this template → Create a new
+   repository**. Scegli il nome (sarà anche parte dell'indirizzo, es. `guida-gran-sasso`) e
+   lascialo **Public** (GitHub Pages gratuito richiede un repository pubblico).
+2. **Accendi la pubblicazione.** Nel nuovo repository: **Settings → Pages → Build and
+   deployment → Source: GitHub Actions**.
+3. **Avvia la prima pubblicazione.** Apri la scheda **Actions**: se un'esecuzione è fallita
+   perché Pages non era ancora acceso, aprila e premi **Re-run all jobs**. Dopo 2-3 minuti la
+   guida è online su `https://<tuo-utente>.github.io/<nome-repository>/`.
+4. **Entra nell'editor.** Apri lo stesso indirizzo seguito da `/admin/` e segui
+   **Configura l'accesso** (dettagli più sotto, in «Primo accesso»): crei su GitHub una chiave
+   limitata a questo repository, scegli una password e sei dentro.
+5. **Personalizza.** Nell'editor apri **Personalizza la guida**: nome della guida e dell'app,
+   colore, icona, centro della mappa, autore, licenza dei testi, contatti. Poi **Salva e
+   pubblica**: il sito si aggiorna in circa 2 minuti.
+6. **Metti i tuoi contenuti.** Da **Vie e falesie** crea le tue schede (si può partire
+   duplicando quelle di esempio) e poi elimina gli esempi; fai lo stesso con **Settori**,
+   **Punti della mappa** e **Capitoli**. Nella **Libreria delle foto** carica le tue foto e
+   usa «pulizia» per togliere i disegni di esempio non più usati.
+
+Facoltativo, quando vuoi:
+
+- **Segnalazioni con foto** dagli utenti: un piccolo servizio gratuito su Cloudflare, istruzioni
+  in [`worker/segnalazioni/LEGGIMI.md`](worker/segnalazioni/LEGGIMI.md).
+- **Statistiche anonime**, **donazioni**, **Google**: vedi la sezione più sotto.
+- **Dominio personalizzato**: Settings → Pages → Custom domain; indirizzo e percorso del sito si
+  adattano da soli.
+
+### Ricevere i miglioramenti del modello
+
+La tua copia è indipendente: le novità di questo modello non arrivano da sole. Chi sa usare git
+può aggiungere questo repository come `upstream` e unire `main` di tanto in tanto: i tuoi
+contenuti stanno in `src/content/` e `src/assets/foto/`, il codice nel resto delle cartelle,
+quindi i conflitti sono rari.
+
+### Una cosa da non cambiare dopo la pubblicazione
+
+I dati salvati sul telefono di chi usa la guida (vie salite, tiri spuntati, preferenze, copie
+offline) usano come prefisso il **nome del repository**. Se rinomini il repository dopo la
+pubblicazione, crea prima il file `guida.config.json` con `{"storageId": "<vecchio-nome>"}`:
+così nessuno perde i propri dati.
+
+---
+
+## Editor della guida
+
+🔒 **`https://<utente>.github.io/<nome-repository>/admin/`**
+
+Un pannello web, protetto da password, per modificare la guida da computer o da smartphone:
+
+- **Vie e falesie**: tutti i campi della scheda, tiri, vie della falesia, foto (anche scattate
+  dal telefono), coordinate GPS scelte sulla mappa; controlli in tempo reale prima del salvataggio.
+- **Settori delle falesie**: posizione sulla mappa, esposizione, sole, tempo dal parcheggio,
+  indicazioni e foto di ogni settore; i settori scritti nelle vie compaiono da soli, cambiare
+  il nome di un settore lo cambia nelle sue vie. Nella guida ogni settore ha un segnaposto
+  numerato sulla mappa e le sue vie sono numerate da sinistra a destra. Sulla foto del settore
+  si disegnano le vie (si sceglie la via e si tocca la foto dal piede alla catena): nella guida
+  la foto mostra le vie numerate e colorate per grado, collegate all'elenco.
+- **Schizzo della via**: linea della via, varianti, discesa e via di fuga disegnate a mano libera,
+  poi correggibili aggiungendo, spostando e togliendo punti; la linea si aggancia alle soste
+  (passa esattamente dal pallino e lo segue quando lo sposti), con una verifica a vista;
+  soste collegate ai tiri (una sosta nuova crea il tiro nella relazione), calate in corda doppia,
+  simboli (fix, clessidre, tetti, cengie…), passi chiave; foto della parete spostabile e
+  ingrandibile (anche intera nella cornice); spessore, tratteggio e colore della linea, dimensione
+  del testo, dei pallini delle soste e dei simboli (sette misure), tiri colorati per difficoltà;
+  etichette che si mettono da sole sul lato libero, oppure su un lato scelto o trascinate a mano;
+  più parti per le vie lunghe; legenda e sviluppo calcolati da soli. Al computer lo schizzo
+  resta grande e fermo a sinistra e a destra ci sono le schede «Tiri», «Calate», «Aspetto» e
+  «Foto e parete»; si ingrandisce (rotellina, + e −, due dita sul telefono) con la mappa della
+  vista e una lente mentre si trascina un punto; aprendo un tiro il suo tratto si illumina e
+  toccando la linea si apre il tiro, con grado, lunghezza e protezioni modificabili anche nel
+  riquadro della sosta selezionata. «Annulla», «Ripeti» ed elenco delle ultime modifiche; prima
+  di togliere la foto, sostituire il disegno della parete o ridisegnare la via l'editor chiede
+  conferma (la via si può continuare, tenere come variante o sostituire). Una riga di aiuto sullo
+  schizzo, i passi completi con «?», e una lettera da tastiera per ogni strumento.
+- **Disegno della parete dalla foto**: l'editor ricava dalla foto (inquadrata come nello
+  schizzo) profilo della parete contro il cielo (anche con le nuvole), roccia al sole e in ombra
+  (l'ombra si distingue dalla vegetazione dal colore: azzurrognola la roccia, verde-gialla le
+  foglie), vegetazione, cespugli isolati come piccoli ciuffi e i tratti principali della roccia
+  (cenge, fessure lunghe, diedri: linee lunghe e continue, non la grana o i graffi corti),
+  in stile classico (come le relazioni stampate) o scuro, con tre livelli di dettaglio e i
+  tracciati già disegnati sulla foto ignorati. Il disegno prende il posto della foto nella guida,
+  nel «Tutto schermo» e nella scheda da stampare; con la modalità «Parete» si corregge a mano
+  (tipo di zona, punti del contorno) e si aggiungono zone, linee, alberi, ghiaioni e scritte
+  (es. «LA ROCCA»); si ritocca con la Gomma, si ricalca con la foto sotto (solo nell'editor) e
+  con «Mostra la foto» si torna alla foto. Il calcolo
+  (`src/lib/wall-trace.js`) avviene nel browser: la foto non esce dal dispositivo.
+- **Avvicinamento e discesa sulla mappa**: parcheggio, sentiero di accesso, punto di attacco e,
+  per le vie lunghe, sentiero di discesa (azzurro); si disegnano toccando la mappa o si importano
+  da un GPX registrato; sul sito diventano la mappa della scheda, la traccia GPX e il link a Mapy.cz.
+- **Punti della mappa**: tutti i pin su una mappa topografica o satellitare, spostabili
+  trascinandoli, toccando la mappa o con la posizione GPS del telefono.
+- **Personalizza la guida**: in un solo pannello (con anteprima sul telefono) nome della guida,
+  nome dell'app sul telefono, testo del pulsante «Condividi», descrizione per Google; **colore
+  principale** (sei tavolozze: prende il posto dell'arancio in tutto il sito), **barra in alto**
+  scura o chiara, **icona dell'app** (un'immagine quadrata: tutte le misure si creano durante la
+  pubblicazione); centro della mappa scelto sulla mappa; **parti del sito** da spegnere (mappa
+  della home, avvisi in home, «Le mie salite» e spunte, «Scarica tutto per l'offline», «Segnala un
+  errore», «Sostieni la guida», contatore delle visite); crediti, statistiche e bibliografia; in
+  fondo **accesso e sicurezza** (password, chiave GitHub, uscita), un tempo in «Impostazioni».
+- **Capitoli**, **settori**, **libreria delle foto** con la
+  **pulizia** delle foto non usate da nessuna scheda, capitolo, settore o copertina (si sceglie
+  quali togliere; restano recuperabili dalla cronologia di GitHub).
+
+Le modifiche non ancora salvate restano come **bozza** sul dispositivo: se il browser si chiude,
+alla riapertura l'editor propone di riprenderle; le bozze più vecchie di 30 giorni si tolgono da
+sole. Gli **avvisi sulle condizioni** (con data di
+fine facoltativa) compaiono sulla scheda, nell'elenco e nella home. Trenta giorni prima della
+scadenza della chiave GitHub l'editor mostra un avviso.
+
+Prima di salvare, **Anteprima** mostra la scheda o il capitolo come appariranno sul sito
+(vista telefono o computer). **Versioni precedenti**, in fondo a ogni scheda e capitolo, elenca
+tutti i salvataggi: «Cosa cambia» indica i campi diversi e «Ripristina nel modulo» ricarica una
+versione vecchia, che diventa definitiva solo premendo Salva.
+
+Ogni salvataggio diventa un commit su GitHub e il sito si aggiorna in circa 2 minuti; in alto
+a destra l'editor mostra lo stato della pubblicazione. Se un file è stato modificato altrove
+dopo averlo aperto, l'editor non lo sovrascrive e chiede di ricaricare.
+
+### Primo accesso (una volta sola)
+
+1. Apri `/admin/`: compare **Configura l'accesso**.
+2. Crea su GitHub una chiave *fine-grained* (il link nella pagina precompila i campi):
+   - *Repository access*: solo il repository della tua guida
+   - *Permissions*: **Contents → Read and write**, **Actions → Read-only**
+   - scadenza: fino a un anno (alla scadenza basta crearne una nuova e ripetere la configurazione)
+3. Incolla la chiave, scegli la password dell'editor (almeno 12 caratteri) e premi **Salva e entra**.
+
+### Come è protetto
+
+- La chiave GitHub viene **cifrata con la password** (PBKDF2-SHA256 con 600.000 iterazioni +
+  AES-256-GCM) direttamente nel browser e salvata in `public/admin/accesso.json`.
+  Il file è pubblico, ma senza password è inutilizzabile: scegli una password lunga.
+- La chiave in chiaro esiste solo nella memoria della scheda del browser durante la sessione
+  e sparisce chiudendola.
+- La chiave può solo leggere/scrivere i file di questo repository e leggere lo stato delle
+  pubblicazioni: nessun altro accesso al tuo account GitHub.
+- Se pensi che la password sia stata scoperta: **revoca la chiave** su GitHub
+  (Settings → Developer settings → Personal access tokens) e ripeti la configurazione.
+- La password si cambia da **Personalizza la guida → Accesso e sicurezza** nell'editor.
+
+## Segnalazioni, donazioni, statistiche e Google
+
+Si configurano dall'editor in **Personalizza la guida → Crediti, contatti e statistiche**.
+Ogni campo vuoto disattiva la funzione corrispondente (si possono anche spegnere in **Sezioni del sito**).
+
+- **Segnala un errore**: il pulsante in fondo a ogni pagina apre l'email dell'utente con
+  oggetto e link alla scheda già compilati. Le segnalazioni arrivano all'indirizzo indicato.
+- **Segnala un problema** (modulo nella scheda, con foto e coda senza rete): serve un piccolo
+  servizio gratuito su Cloudflare che apre una issue GitHub per ogni segnalazione. Istruzioni
+  passo passo in [`worker/segnalazioni/LEGGIMI.md`](worker/segnalazioni/LEGGIMI.md); poi
+  incolla il suo indirizzo in **Indirizzo del servizio segnalazioni**. Le segnalazioni si
+  gestiscono nell'editor, voce **Segnalazioni**: pubblica come avviso, metti una foto nella
+  galleria della scheda, correggi, archivia (cancellando anche le foto).
+  Finché il campo è vuoto il modulo resta nascosto.
+- **Sostieni la guida**: incolla il tuo link PayPal.me (es. `https://paypal.me/tuonome`),
+  Satispay, Ko-fi o simili; compare un pulsante in fondo alle pagine.
+- **Statistiche anonime** con [GoatCounter](https://www.goatcounter.com) (gratuito per progetti
+  non commerciali, senza cookie, nessun banner necessario):
+  1. registrati su goatcounter.com e scegli un codice, es. `mia-guida` (se GoatCounter
+     manda un'email di conferma, aprila);
+  2. nell'editor incolla il codice, oppure l'indirizzo delle statistiche
+     (`https://mia-guida.goatcounter.com`) o il codice `<script>` che GoatCounter
+     suggerisce: l'editor tiene solo il codice. Poi **Salva e pubblica**;
+  3. dopo la pubblicazione apri il sito da un altro dispositivo: entro un minuto la visita
+     compare su `https://<codice>.goatcounter.com` (pagine più viste, paesi, dispositivi,
+     provenienza). Le visite da browser con blocco della pubblicità (es. Brave, uBlock)
+     possono non essere contate;
+  4. per mostrare sul sito il **contatore** (icona con l'occhio: visite di tutta la guida in
+     fondo a ogni pagina, visite della scheda accanto al grado) attiva su GoatCounter
+     *Settings → «Allow adding visitor counts on your website»*. I numeri arrivano da
+     `https://<codice>.goatcounter.com/counter/…json` e si aggiornano ogni qualche ora; senza
+     la spunta, senza rete o con zero visite l'icona resta nascosta.
+- **Google**: il sito pubblica `sitemap-index.xml` e dati strutturati per ogni via. Per essere
+  indicizzati più in fretta:
+  1. apri [Google Search Console](https://search.google.com/search-console), aggiungi una
+     proprietà **Prefisso URL** con l'indirizzo del sito;
+  2. scegli la verifica **Tag HTML**, copia solo il valore di `content="…"` nel campo
+     dell'editor e salva; dopo la pubblicazione premi **Verifica**;
+  3. in **Sitemap** invia `sitemap-index.xml`.
+
+## Novità per gli utenti
+
+Ogni aggiornamento importante ha un file in `src/content/novita/` (es. `2026-12-v2-3.yaml`):
+versione, data, titolo e un elenco di frasi brevi (`**grassetto**` permesso). Chi aveva già
+usato la guida vede il riassunto **una volta sola** alla prima apertura dopo l'aggiornamento;
+tutte le novità sono nella pagina `/novita/`. Una voce con `requires: segnalazioni` compare solo
+quando il modulo delle segnalazioni è attivo. Ricorda di aggiornare anche l'**Edizione** in
+`src/content/guida/info.yaml`.
+
+## Aggiornare la guida senza editor
+
+Tutti i contenuti sono file di testo in `src/content/`. Si possono modificare anche direttamente
+da GitHub (icona ✏️ sul file → **Commit changes**): dopo circa 2 minuti il sito si aggiorna da solo.
+
+| Cosa | Dove | Formato |
+|---|---|---|
+| Vie e falesie | `src/content/vie/<id>.yaml` | un file per scheda; il nome del file è l'indirizzo (`/via/<id>/`) |
+| Capitoli introduttivi | `src/content/capitoli/<id>.md` | intestazione YAML + testo Markdown |
+| Settori | `src/content/settori/<id>.yaml` | nome, esposizione, avvicinamento |
+| Pin della mappa | `src/content/punti/<id>.yaml` | settori e parcheggi con coordinate |
+| Copertina, autore, bibliografia, personalizzazione (nome dell'app, colore, barra, icona, parti del sito) | `src/content/guida/info.yaml` | icona dell'app: immagine in `src/content/guida/` |
+| Foto | `src/assets/foto/` | JPG/PNG a piena risoluzione: le versioni leggere vengono create in automatico |
+
+### Aggiungere una nuova via
+
+1. Copia un file esistente in `src/content/vie/` (es. `via-esempio.yaml`) con un nuovo nome,
+   per esempio `nuova-via.yaml` (minuscole e trattini).
+2. Modifica i campi. I principali:
+   - `type`: `multipitch` oppure `falesia`
+   - `sector`: l'identificativo di un settore in `src/content/settori/` (es. `parete-esempio`)
+   - `difficultyLevel`: `facile`, `medio` oppure `difficile`
+   - `protectionCategory`: `sport` oppure `trad`
+   - `ordine`: posizione nell'elenco (le vie esistenti usano 10, 20, 30…)
+   - `gps`: `lat` e `lng` in gradi decimali, `note` facoltativa
+   - per le multipitch: `pitches` (tiri) e lo schizzo in `sketchParts`, una o più parti con
+     coordinate `x` 0–240 e `y` 0–230: `photo` (foto di sfondo con `zoom` e spostamento `ox`/`oy`
+     in %), `route` (linea della via, punti `[x, y]` dal basso), `lines` (varianti, discesa, via di
+     fuga), `stations` (attacco, soste con `pitchIndex` = tiro che chiudono, calate con `rappel`),
+     `marks` (simboli), `crux` (passi chiave) e `wall` (disegno della parete: `zones` di roccia,
+     ombra, vegetazione e ghiaione, `lines` e `labels` con le scritte); `sketchStyle` per l'aspetto della linea;
+     `descentTrack` per il sentiero di discesa sulla mappa (punti `[lat, lng]`).
+     Conviene usare l'editor
+   - per le falesie: `season`, `altitude` e `cragRoutes` (con `sectorTag`, il settore della via,
+     e `topo`, la linea della via sulla foto del settore: vedi `src/lib/topo.js`);
+     `cragSectors` facoltativo per i dati dei settori (`name`, `gps`, `exposure`, `sun`,
+     `approachTime`, `approach`, `photo`): vedi `src/lib/crag-sectors.js`
+3. Per una foto: caricala in `src/assets/foto/` e scrivi
+   `photo: { src: ../../assets/foto/nome-file.jpg, caption: Didascalia }`.
+
+### Se qualcosa è sbagliato
+
+Prima di pubblicare, ogni modifica viene **controllata automaticamente**: campi obbligatori,
+valori ammessi, foto esistenti, settori validi, link interni. Se c'è un errore la pubblicazione
+si ferma, **il sito resta alla versione precedente** e nella scheda **Actions** del repository
+compare il messaggio con il file e il campo da correggere, ad esempio:
+
+```
+vie → via-esempio: difficultyLevel: Invalid enum value. Expected 'facile' | 'medio' | 'difficile', received 'semplice'
+vie/via-esempio.yaml: il settore "parete-esempo" non esiste (settori validi: parete-esempio)
+```
+
+Per modifiche più grandi conviene lavorare su un ramo e aprire una pull request: i controlli
+girano anche lì, senza pubblicare nulla.
+
+---
+
+## Indirizzi del sito
+
+- `/` — Home e mappa
+- `/introduzione/` (ancore `#premessa`, `#storia`, …)
+- `/vie/` — elenco, filtrabile con `?settore=<id>` e `?q=<testo>`
+- `/via/<id>/` — scheda di una via
+- `/via/<id>/stampa/` — scheda da stampare (A4; non indicizzata da Google)
+- `/via/<id>/scheda-<id>.pdf` — la stessa scheda in PDF, creata dopo la build da
+  `tools/make-pdfs.mjs` (vedi «Per sviluppatori»)
+- Lo strumento per spostare i pin della mappa si attiva con `?calibra` sulla home: trascina i pin,
+  copia le coordinate e incollale nei file in `src/content/punti/`.
+
+## Funzionamento offline
+
+- Alla prima visita il service worker salva sul dispositivo **tutte le pagine**, la grafica e i font.
+- Le foto si salvano man mano che si guardano, oppure tutte insieme con il pulsante
+  **"Scarica foto per l'offline"** nella home.
+- A ogni pubblicazione il service worker cambia versione da solo e gli utenti ricevono gli
+  aggiornamenti alla prima apertura con connessione.
+- I progressi (vie salite, tiri spuntati) restano nel browser dell'utente.
+
+---
+
+## Per sviluppatori
+
+Richiede Node.js 20+ (consigliato 22).
+
+```bash
+npm install
+```
+
+```bash
+npm run dev       # server di sviluppo su http://localhost:4321/<nome-repository>/
+```
+
+```bash
+npm run build     # genera dist/, le schede in PDF e controlla link e file della PWA
+```
+
+Le **schede in PDF** (`dist/via/<id>/scheda-<id>.pdf`) le crea `tools/make-pdfs.mjs`: apre ogni
+scheda da stampare in un browser senza finestra (quello dei test, oppure Google Chrome, già
+presente su GitHub Actions) e la salva in A4. I PDF già fatti si riusano finché la scheda non
+cambia (`node_modules/.cache/schede-pdf`, conservata anche tra le pubblicazioni): di solito se
+ne rifà solo uno. `SKIP_PDF=1 npm run build` salta i PDF (build più veloce in locale).
+Sul telefono la pagina di stampa passa il PDF al menu di condivisione del sistema (Web Share
+con file: «Salva su File», «Stampa», WhatsApp…); altrove il pulsante lo scarica. Il service
+worker chiede il PDF sempre alla rete (senza rete usa l'ultima copia scaricata).
+
+```bash
+npm run preview   # serve dist/ in locale (il service worker funziona su localhost)
+```
+
+```bash
+npm run build:icons   # rigenera le icone da tools/build-icons.mjs
+```
+
+### Test
+
+```bash
+npm test              # test unitari + test nel browser (richiede una build: npm run build)
+```
+
+- `tests/unit/` (node:test): geometria dello schizzo, lettura/scrittura dei file, controlli
+  dell'editor su tutti i contenuti reali, cifratura dell'accesso.
+- `tests/e2e/` (Playwright): sito pubblico da smartphone (filtri, schede, lightbox, offline) ed
+  editor completo con un **GitHub simulato** (`tests/e2e/github-mock.js`): nessuna chiamata a
+  GitHub, il file di accesso vero non viene usato.
+- I test leggono numeri e nomi dai file di contenuto: aggiungere o modificare vie con l'editor
+  non li rompe.
+- In GitHub Actions girano dopo la build e **prima della pubblicazione**: se uno fallisce il sito
+  non viene aggiornato e il rapporto si scarica dalla pagina dell'esecuzione (*rapporto-test*).
+- I salvataggi dell'editor che cambiano solo dati (`src/content/`, `src/assets/foto/`) saltano i
+  test nel browser per pubblicare in circa un minuto: restano la build con lo schema dei dati, il
+  controllo dei link e i test unitari che verificano tutte le schede. Le pull request e una corsa
+  ogni notte fanno sempre tutti i test.
+- Prima esecuzione in locale: `npx playwright install chromium`.
+
+### Struttura
+
+| Percorso | Contenuto |
+|---|---|
+| `src/content.config.ts` | Schema e controlli dei contenuti |
+| `src/content/`, `src/assets/foto/` | Contenuti e foto |
+| `src/pages/` | Pagine: home, introduzione, elenco, scheda via, 404 |
+| `src/layouts/`, `src/components/` | Layout comune, scheda nell'elenco, foto ottimizzata |
+| `src/scripts/` | JavaScript lato browser: progressi, filtri, mappa, PWA |
+| `src/admin/`, `src/pages/admin/` | Editor (Preact): accesso cifrato, client GitHub, moduli, mappa, schizzo |
+| `src/lib/sketch.js`, `src/lib/sketch-render.js` | Geometria e disegno SVG dello schizzo, gli stessi per guida ed editor |
+| `src/lib/data.js` | Lettura dei contenuti e controlli incrociati |
+| `src/lib/sun.js`, `src/lib/weather.js`, `src/lib/sorting.js` | Sole sulla parete, meteo Open-Meteo, ordinamento dell'elenco |
+| `src/lib/completeness.js` | Lista di controllo «scheda completa» dell'editor |
+| `worker/segnalazioni/` | Servizio Cloudflare delle segnalazioni (non fa parte del sito) |
+| `integrations/` | Generazione del service worker (`sw.js`) a fine build |
+| `public/` | Icone predefinite dell'app (il manifest lo crea `src/pages/manifest.webmanifest.ts`) |
+| `tools/` | Generatore di icone, controllo del sito |
+| `tests/`, `playwright.config.js` | Test unitari e nel browser |
+| `.github/workflows/deploy.yml` | Build, controlli e pubblicazione su GitHub Pages |
+
+### Pubblicazione
+
+Il workflow pubblica su GitHub Pages a ogni push su `main`.
+Impostazione richiesta (una volta): **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+Con un dominio personalizzato indirizzo e percorso vengono ricavati automaticamente.
+
+### Usare il codice per un'altra guida
+
+Indirizzo del sito, repository dell'editor e nomi dei dati salvati sul telefono si ricavano da
+soli dal repository (`site-config.mjs`): una copia in un altro repository funziona senza
+cambiare il codice.
+
+- **`guida.config.json`** → `storageId`: il prefisso dei dati sul telefono (spunte, tema, copie
+  offline). Due guide pubblicate dallo stesso indirizzo `utente.github.io` devono averne uno
+  diverso, perché lì il telefono tiene i dati insieme. Se il file manca si usa il nome del
+  repository.
+  **Non cambiarlo dopo la pubblicazione**: chi usa la guida perderebbe spunte e preferenze.
+
+## Licenza
+
+- **Codice** (sito, editor, strumenti): Creative Commons CC0 1.0 Universal, pubblico dominio —
+  vedi `LICENSE`. Puoi usarlo, modificarlo e ridistribuirlo come vuoi, anche senza citare la fonte.
+- **Contenuti di esempio** (testi e disegni in `src/content/` e `src/assets/foto/`): anche questi
+  CC0, sono inventati e vanno sostituiti.
+- **I tuoi testi e le tue foto** restano tuoi: scegli tu la licenza e scrivila in
+  **Personalizza la guida** (campo licenza) e nel capitolo «Premessa, Licenza e Crediti».
+  Il modello propone già CC BY-NC 4.0 (libera ma non sfruttabile a fini commerciali,
+  [testo della licenza](https://creativecommons.org/licenses/by-nc/4.0/deed.it)): cambiala se preferisci.

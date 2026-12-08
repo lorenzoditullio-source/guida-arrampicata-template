@@ -1,0 +1,778 @@
+---
+import type { GetStaticPaths } from 'astro';
+import Base from '../../layouts/Base.astro';
+import Photo from '../../components/Photo.astro';
+import SketchBox from '../../components/SketchBox.astro';
+import ApproachBlock from '../../components/ApproachBlock.astro';
+import VisitCount from '../../components/VisitCount.astro';
+import SunWeather from '../../components/SunWeather.astro';
+import ReportForm from '../../components/ReportForm.astro';
+import { getImage } from 'astro:assets';
+import { buildRouteSketch } from '../../lib/route-sketch.js';
+import { getRoutes, gradeBadgeClass, url, mapsDirectionsUrl, sectorTitle } from '../../lib/data.js';
+import { ALERT_LEVELS, activeAlerts, formatDate, isoDay } from '../../lib/alerts.js';
+import { getGuide, getApproach } from '../../lib/data.js';
+import { formatDistance } from '../../lib/approach.js';
+import { gradeInfo, cragRouteIndex, cragRouteBand, cragLength, cragStats, rangeLabel } from '../../lib/crag.js';
+import { cragSectorList, showSectors, hasGps as sectorHasGps } from '../../lib/crag-sectors.js';
+import { topoLines, renderTopoSvg } from '../../lib/topo.js';
+import { cragClimbIds } from '../../lib/climbs.js';
+import { OVERALL_NAMES, overallClass, beautyValue, starsText, checkedText } from '../../lib/route-info.js';
+
+export const getStaticPaths = (async () => {
+  const routes = await getRoutes();
+  return routes.map((route, i) => ({
+    params: { id: route.id },
+    props: { route, prev: routes[i - 1] ?? null, next: routes[i + 1] ?? null },
+  }));
+}) satisfies GetStaticPaths;
+
+const { route, prev, next } = Astro.props;
+const r = route.data;
+const isCrag = r.type === 'falesia';
+const hasGps = r.gps.lat !== undefined && r.gps.lng !== undefined;
+const gpsText = hasGps ? `${r.gps.lat.toFixed(4)}, ${r.gps.lng.toFixed(4)}` : '';
+// Schizzo: una o più parti (vie lunghe), ognuna con foto di sfondo facoltativa e disegno
+// (stesso codice SVG dell'editor). Le spunte dei tiri lo colorano nel browser.
+const { allParts, sketch, legend: sketchLegend, hasPitchSegments, hasSketchDescent, calate, pitchData: sketchPitchData, pitchEnd } = await buildRouteSketch(r);
+const alerts = activeAlerts(r.alerts);
+// Mappa dell'avvicinamento (e della discesa): vedi src/components/ApproachBlock.astro
+const approach = await getApproach(route);
+const hasDescentTrack = approach.descent.length > 1;
+const hasArrivare = approach.show || !!r.approach || hasGps || !!r.gps.note;
+const arrivareTitle = hasDescentTrack ? 'Come arrivare e scendere' : 'Come arrivare';
+// Vie lunghe: frase dell'attacco
+const attaccoText = approach.parking
+  ? `Dal parcheggio ${approach.parking.code}${approach.distance !== null ? `: ${formatDistance(approach.distance)} di sentiero` : ''}${r.approachTime ? `, ${r.approachTime}` : ''}.`
+  : r.approachTime ? `Avvicinamento: ${r.approachTime}.` : '';
+const PROTECTION: Record<string, string> = { sport: 'Sportiva', trad: 'Trad' };
+const LEVEL: Record<string, string> = { facile: 'facile', medio: 'media', difficile: 'difficile' };
+const FACT_ICONS: Record<string, string> = {
+  len: 'M4 20 20 4M7 17l2 2M10 14l2 2M13 11l2 2M16 8l2 2',
+  layers: 'M12 3 3 8l9 5 9-5-9-5zM3 13l9 5 9-5',
+  compass: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5 5-2z',
+  walk: 'M13 4.5a1.5 1.5 0 1 0 0-.01M10 21l2-6 3 3v3M9 12l1-4 4 1 2 3M7 10l3-2',
+  clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
+  down: 'M12 4v14M6 12l6 6 6-6',
+  height: 'M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4',
+  peak: 'M3 20l6-10 4 6 2-3 6 7H3z',
+  sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+};
+// Dati in più della scheda: compaiono solo se compilati
+const beauty = beautyValue(r.beauty);
+const checkedOn = checkedText(r.checkedOn);
+const overallTitle = r.type === 'multipitch' && r.overallGrade ? `Difficoltà complessiva: ${OVERALL_NAMES[overallClass(r.overallGrade)]}` : '';
+const routeFacts = r.type === 'multipitch' ? ([
+  ['Sviluppo', r.length, 'len'], ['Tiri', String(r.pitches.length), 'layers'], ['Esposizione', r.exposure, 'compass'],
+  ['Dislivello', r.wallHeight, 'height'], ['Quota attacco', r.altitude, 'peak'], ['Periodo', r.season, 'sun'],
+  ['Accesso', r.approachTime, 'walk'], ['Salita', r.climbTime, 'clock'], ['Discesa', r.descentTime, 'down'],
+] as [string, string, string][]).filter(f => f[1]) : [];
+// Grado: per le falesie dal più facile al più difficile, calcolato dall'elenco vie
+const grade = gradeInfo(r);
+// Spunte delle singole vie della falesia
+const climbIds = isCrag ? cragClimbIds(route.id, r.cragRoutes) : [];
+// Falesia con elenco: lo sviluppo (numero di vie) si calcola dall'elenco
+const lengthText = isCrag ? cragLength(r.cragRoutes, r.length) : r.length;
+const crag = grade.stats;
+const barMax = crag ? Math.max(...crag.bars.map(b => b.count)) : 0;
+// Grado di una via dell'elenco per grafico e filtro ("6b+/6c" conta come 6c, i progetti a parte)
+const cragIndex = cr => cragRouteIndex(cr.grade) ?? '';
+const cragBand = cr => cragRouteBand(cr.grade);
+// Settori della falesia: pulsanti, scheda del settore, vie raggruppate e numerate
+// (da sinistra a destra) e segnaposto sulla mappa. Vedi src/lib/crag-sectors.js
+const sectorList = isCrag ? cragSectorList(r) : [];
+const withSectors = showSectors(sectorList);
+const sectors = withSectors ? await Promise.all(sectorList.map(async s => {
+  const stats = cragStats(s.routes.map(x => x.route));
+  // Foto del settore con le vie disegnate e numerate (vedi src/lib/topo.js)
+  const lines = s.photo ? topoLines(s) : [];
+  const topo = lines.length ? {
+    img: await getImage({ src: s.photo.src, width: Math.min(1600, s.photo.src.width), format: 'webp', quality: 78 }),
+    aspect: s.photo.src.width / s.photo.src.height,
+    svg: renderTopoSvg({ aspect: s.photo.src.width / s.photo.src.height, lines, ids: climbIds, label: `Vie del settore ${s.name} sulla foto` }),
+    missing: s.routes.length - lines.length,
+    w: Math.min(1600, s.photo.src.width),
+  } : null;
+  return {
+    topo,
+    ...s,
+    range: stats ? rangeLabel(stats) : '',
+    ids: s.routes.map(x => climbIds[x.index]).filter(Boolean),
+    gpsText: sectorHasGps(s) ? `${s.gps.lat.toFixed(5)}, ${s.gps.lng.toFixed(5)}` : '',
+    facts: [['🧭', s.exposure], ['☀️', s.sun && `Sole ${s.sun}`], ['🥾', s.approachTime && `${s.approachTime} dal parcheggio`]].filter(f => f[1]),
+  };
+})) : [];
+// Righe dell'elenco: con i settori, un titolo per settore e le sue vie numerate
+type CragRow = { head?: any; cr?: any; i?: number; num?: number | null; sector?: any };
+const cragRows: CragRow[] = withSectors
+  ? sectors.flatMap(s => [{ head: s }, ...s.routes.map(x => ({ cr: x.route, i: x.index, num: x.num, sector: s }))])
+  : (r.cragRoutes || []).map((cr, i) => ({ cr, i }));
+const guide = await getGuide();
+// Punto per sole e meteo: l'attacco, altrimenti il parcheggio
+// Segnalazioni: modulo nella scheda solo se il servizio è configurato (vedi worker/segnalazioni)
+const reportsOn = !!guide.reportsUrl && guide.sections.report !== false;
+const reportPlaces = !reportsOn ? [] : isCrag
+  ? cragRows.filter(x => x.cr).map(x => `${x.num ?? (x.i ?? 0) + 1}. ${x.cr.name}${x.cr.grade ? ` ${x.cr.grade}` : ''}`)
+  : [...r.pitches.map(p => `${p.num} · ${p.grade}`), 'Discesa', 'Avvicinamento'];
+// Modalità «In parete»: i tiri uno alla volta
+const wallPitches = r.type === 'multipitch' ? r.pitches.map((p, idx) => ({
+  num: p.num, grade: p.grade, length: p.length || '', bolts: p.bolts || '', desc: p.desc || '',
+  sosta: idx < r.pitches.length - 1 ? pitchEnd(idx) : '',
+})) : [];
+const place = hasGps ? { lat: r.gps.lat, lng: r.gps.lng } : approach.parking ? { lat: approach.parking.at[0], lng: approach.parking.at[1] } : null;
+
+// Anteprima nelle condivisioni (WhatsApp, Telegram…): foto della via in JPEG 1200×630
+const sharePhoto = r.photo?.src ?? allParts.find(p => p.photo)?.photo?.src ?? r.gallery[0]?.src;
+const shareImage = sharePhoto
+  ? (await getImage({ src: sharePhoto, width: 1200, height: 630, fit: 'cover', format: 'jpeg', quality: 72 })).src
+  : undefined;
+
+// Dati strutturati per Google (schema.org)
+const pageUrl = new URL(url(`via/${route.id}/`), Astro.site).href;
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'TouristAttraction',
+  name: r.name,
+  description: r.summary || `${r.name} — ${sectorTitle(r.sectorLabel)}`,
+  url: pageUrl,
+  touristType: 'Arrampicata',
+  isAccessibleForFree: true,
+  ...(shareImage ? { image: new URL(shareImage, Astro.site).href } : {}),
+  ...(hasGps ? { geo: { '@type': 'GeoCoordinates', latitude: r.gps.lat, longitude: r.gps.lng } } : {}),
+  containedInPlace: { '@type': 'Place', name: `${sectorTitle(r.sectorLabel)}, ${guide.area}` },
+  additionalProperty: [
+    crag
+      ? { '@type': 'PropertyValue', name: 'Gradi', value: grade.label }
+      : { '@type': 'PropertyValue', name: 'Grado massimo', value: grade.label },
+    { '@type': 'PropertyValue', name: 'Tipo', value: isCrag ? 'Falesia' : 'Via multipitch' },
+    ...(r.length ? [{ '@type': 'PropertyValue', name: 'Sviluppo', value: lengthText }] : []),
+  ],
+};
+const facts = [[crag ? 'Vie' : 'Sviluppo', lengthText], ['Esposizione', r.exposure], ['Avvicinamento', r.approachTime && (/^\d+$/.test(r.approachTime.trim()) ? `${r.approachTime.trim()} min` : r.approachTime)], ['Stagione', r.season], ['Quota / Avv.', r.altitude], ['Roccia', r.rock]].filter(f => f[1]);
+// Vie lunghe: blocco «Materiale e chiodatura» (le voci vuote non compaiono)
+const openersText = r.type === 'multipitch' && r.firstAscentYear ? [r.openers, r.firstAscentYear].filter(Boolean).join(' · ') : r.openers;
+const gearFacts = r.type === 'multipitch' ? ([
+  ['Chiodatura', r.protectionType, r.boltScale], ['Corda', r.rope], ['Materiale', r.gear], ['Soste', r.belays], ['Roccia', r.rock],
+  ['Via di fuga', r.retreat], [r.openers ? 'Apritori / attrezzatori' : 'Anno di apertura', openersText],
+] as [string, string, string?][]).filter(f => f[1] || f[2]) : [];
+---
+<Base title={`${r.name} (${grade.label})`} active="routes" description={`${r.name} — ${sectorTitle(r.sectorLabel)}. ${r.summary}`} image={shareImage} jsonLd={jsonLd} reportSubject={`${r.name} (${sectorTitle(r.sectorLabel)})`}>
+  <div class="fade-in px-4 pt-4 pb-10">
+  {isCrag && (<>
+    <div class="flex items-center justify-between gap-2 mb-4">
+      <a href={url(`vie/?settore=${r.sector.id}`)} class="inline-flex items-center gap-1.5 text-xs font-bold text-stone-700 hover:text-stone-900 bg-white px-3 py-2 rounded-xl border border-stone-200 shadow-2xs">← Elenco vie</a>
+      <div class="flex items-center gap-2">
+        <button type="button" data-share data-share-title={r.name} data-share-text={`${r.name} (${grade.label}) — ${guide.shortTitle}`} title="Condividi il link a questa scheda" class="inline-flex items-center gap-1.5 text-xs font-bold text-stone-700 hover:text-stone-900 bg-white px-3 py-2 rounded-xl border border-stone-200 shadow-2xs">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8.684 13.342C8.886 12.938 9 12.482 9 12s-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
+          </svg>
+          <span class="hidden sm:inline">Condividi</span>
+        </button>
+        <a href={url(`via/${route.id}/stampa/`)} data-print-link title="Scheda da stampare o salvare in PDF" aria-label="Scheda da stampare (PDF)" class="inline-flex items-center gap-1.5 text-xs font-bold text-stone-700 hover:text-stone-900 bg-white px-3 py-2 rounded-xl border border-stone-200 shadow-2xs no-underline">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M7 9V3h10v6M7 18H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z" /></svg><span class="hidden sm:inline">Stampa</span>
+        </a>
+      </div>
+    </div>
+
+    {alerts.length > 0 && (
+      <section aria-label="Avvisi sulle condizioni" class="flex flex-col gap-2 mb-4">
+        {alerts.map(a => (
+          <div role="note" data-alert-until={a.until ? isoDay(a.until) : undefined} class:list={['rounded-2xl border px-4 py-3 text-sm flex gap-3 items-start', ALERT_LEVELS[a.level].box]}>
+            <span aria-hidden="true" class="text-base leading-none mt-0.5">{ALERT_LEVELS[a.level].icon}</span>
+            <div>
+              <div class="text-[11px] font-extrabold uppercase tracking-wide">{ALERT_LEVELS[a.level].label} · {formatDate(a.date)}{a.until && <> · fino al {formatDate(a.until)}</>}</div>
+              <p class="leading-relaxed">{a.text}</p>
+            </div>
+          </div>
+        ))}
+      </section>
+    )}
+
+    <div class="bg-white rounded-3xl p-5 sm:p-6 border border-stone-200 shadow-2xs mb-5">
+      <div class="flex flex-wrap items-center gap-2 mb-2">
+        <span class="text-[11px] font-bold uppercase tracking-wider text-orange-700 bg-orange-50 px-2.5 py-0.5 rounded-lg">{sectorTitle(r.sectorLabel)}</span>
+        {!crag && (
+          <span class="font-mono text-xs font-extrabold px-2.5 py-0.5 rounded-lg border bg-stone-50 text-stone-700 border-stone-200">{grade.label}</span>
+        )}
+        {beauty > 0 && <span data-beauty class="route-chip text-amber-600" title={`Bellezza: ${beauty} su 5`}><span aria-hidden="true">{starsText(beauty)}</span><span class="sr-only">Bellezza {beauty} su 5</span></span>}
+        <VisitCount path={Astro.url.pathname} label="Visite a questa scheda" />
+      </div>
+      <h1 class="text-xl sm:text-2xl font-extrabold text-stone-900 tracking-tight mb-1">{r.name}</h1>
+      {crag && (
+        <div data-crag-range class="mb-3">
+          <div class="flex flex-wrap items-center gap-2 my-2">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-stone-500">Gradi</span>
+            <span class:list={['inline-flex items-center gap-1.5 font-mono text-sm font-extrabold px-2.5 py-0.5 rounded-lg band-badge', `band-${crag.easiest.band.key}`]}>
+              <span class="w-2 h-2 rounded-full band-dot" aria-hidden="true"></span>{crag.easiest.grade}
+            </span>
+            {crag.easiest.index !== crag.hardest.index && (<>
+              <span class="text-stone-400 font-bold" aria-label="fino a">→</span>
+              <span class:list={['inline-flex items-center gap-1.5 font-mono text-sm font-extrabold px-2.5 py-0.5 rounded-lg band-badge', `band-${crag.hardest.band.key}`]}>
+                <span class="w-2 h-2 rounded-full band-dot" aria-hidden="true"></span>{crag.hardest.grade}
+              </span>
+            </>)}
+          </div>
+          <p class="text-xs text-stone-600">Dalla più facile, <strong class="text-stone-900">{crag.easiest.name}</strong>, alla più difficile, <strong class="text-stone-900">{crag.hardest.name}</strong>.</p>
+        </div>
+      )}
+      {climbIds.length > 0 && (
+        <div data-crag-summary data-progress-of={climbIds.join(' ')} class="crag-summary rounded-2xl border px-4 py-3 mb-4">
+          <div class="flex items-baseline justify-between gap-2 mb-2">
+            <span class="text-sm font-extrabold">Le tue salite qui</span>
+            <span class="text-xl font-extrabold"><span data-progress-text>0/{climbIds.length}</span></span>
+          </div>
+          <div class="h-2 rounded-full crag-summary-track overflow-hidden"><div data-crag-summary-bar class="h-full rounded-full crag-summary-fill" style="width:0%"></div></div>
+          <p data-crag-next class="text-[11px] mt-1.5">Spunta le vie che hai salito nell'elenco qui sotto.</p>
+        </div>
+      )}
+      {r.openers && <p class="text-xs text-stone-500 mb-3">Apritori / Attrezzatori: <strong class="text-stone-700">{r.openers}</strong></p>}
+      {r.summary && <p class="text-xs sm:text-sm text-stone-700 leading-relaxed mb-4">{r.summary}</p>}
+      <dl class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+        {facts.map(([label, value]) => (
+          <div class="bg-stone-50 p-3 rounded-2xl border border-stone-200/70">
+            <dt class="text-[10px] font-bold uppercase text-stone-400">{label}</dt>
+            <dd class="font-extrabold text-stone-900 mt-0.5">{value}</dd>
+          </div>
+        ))}
+        <div data-sun-fact hidden class="bg-amber-50 p-3 rounded-2xl border border-amber-200">
+          <dt class="text-[10px] font-bold uppercase text-amber-800">Sole oggi</dt>
+          <dd data-sun-fact-value class="font-extrabold text-stone-900 mt-0.5"></dd>
+        </div>
+      </dl>
+      {checkedOn && <p data-checked-on class="mt-3 text-[11px] text-stone-500">Informazioni verificate il {checkedOn}</p>}
+    </div>
+
+    <SunWeather lat={place?.lat} lng={place?.lng} exposure={r.exposure} class="mb-5" />
+
+    {withSectors && (
+      <section data-crag-sectors aria-labelledby="sectors-title" class="bg-white rounded-3xl p-5 border border-stone-200 shadow-2xs mb-5">
+        <div class="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+          <h2 id="sectors-title" class="text-base font-extrabold text-stone-900">Settori ({sectors.filter(s => !s.other).length})</h2>
+          <span class="text-[11px] text-stone-500">Tocca un settore per vedere dove si trova e le sue vie</span>
+        </div>
+        <div role="group" aria-label="Settori della falesia" class="grid grid-cols-2 lg:grid-cols-3 gap-2">
+          {sectors.map(s => (
+            <button type="button" data-sector-btn={s.key} data-sector-name={s.name} aria-pressed="false" class="sector-btn grid grid-cols-[1.75rem_minmax(0,1fr)] sm:grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-2 sm:gap-2.5 text-left rounded-2xl border px-2.5 sm:px-3 py-2 sm:py-2.5">
+              <span class="sector-num w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-[13px] sm:text-sm font-extrabold" aria-hidden="true">{s.num ?? '·'}</span>
+              <span class="min-w-0">
+                <span class="block font-extrabold text-[13px] sm:text-sm text-stone-900 truncate">{s.name}</span>
+                <span class="block text-[11px] text-stone-500 truncate">{s.routes.length} {s.routes.length === 1 ? 'via' : 'vie'}<span class="sm:hidden">{s.range && ` · ${s.range}`}</span><span class="hidden sm:inline">{[s.exposure, s.approachTime].filter(Boolean).map(t => ` · ${t}`).join('')}</span></span>
+                {s.ids.length > 0 && <span data-progress-of={s.ids.join(' ')} class="sector-progress sm:hidden block text-[10px] font-bold text-stone-500" title="Vie salite"><span data-progress-text>0/{s.ids.length}</span> salite</span>}
+              </span>
+              <span class="hidden sm:flex flex-col items-end gap-0.5">
+                {s.range && <span class="font-mono text-[11px] font-extrabold text-stone-700 whitespace-nowrap">{s.range}</span>}
+                {s.ids.length > 0 && <span data-progress-of={s.ids.join(' ')} class="sector-progress text-[10px] font-bold text-stone-500 whitespace-nowrap" title="Vie salite"><span data-progress-text>0/{s.ids.length}</span></span>}
+              </span>
+            </button>
+          ))}
+        </div>
+        {sectors.map(s => (
+          <div data-sector-card={s.key} hidden class="mt-4 rounded-2xl border border-stone-200 bg-stone-50 p-4">
+            <div class="flex flex-wrap items-baseline justify-between gap-2 mb-2">
+              <h3 class="text-sm font-extrabold text-stone-900">{s.num ? `${s.num} · ` : ''}{s.name}</h3>
+              <span class="text-[11px] font-bold text-stone-500">{s.routes.length} {s.routes.length === 1 ? 'via' : 'vie'}{s.range && ` · ${s.range}`}</span>
+            </div>
+            {s.facts.length > 0 && (
+              <ul class="flex flex-wrap gap-1.5 mb-2">
+                {s.facts.map(([icon, text]) => <li class="text-[11px] font-bold text-stone-700 bg-white border border-stone-200 rounded-lg px-2 py-1"><span aria-hidden="true">{icon}</span> {text}</li>)}
+              </ul>
+            )}
+            {s.approach && <p class="text-xs sm:text-sm text-stone-700 leading-relaxed mb-2">{s.approach}</p>}
+            {s.topo && (
+              <figure data-topo={s.key} class="topo-figure mb-2">
+                <div class="topo-box rounded-xl overflow-hidden" style={`--ar:${s.topo.aspect.toFixed(4)}`}>
+                  <img src={s.topo.img.src} width={s.topo.w} height={Math.round(s.topo.w / s.topo.aspect)} alt={`Settore ${s.name}`} loading="lazy" decoding="async" class="block w-full h-auto" />
+                  <Fragment set:html={s.topo.svg} />
+                  <button type="button" data-topo-full aria-pressed="false" class="topo-full-btn"><span data-topo-full-label>⤢ Ingrandisci</span></button>
+                </div>
+                <figcaption class="text-[11px] text-stone-500 mt-1.5">
+                  Tocca un numero per trovare la via nell'elenco{s.topo.missing > 0 && ` · ${s.topo.missing} ${s.topo.missing === 1 ? 'via non ancora disegnata' : 'vie non ancora disegnate'}`}{s.photo.caption && ` · ${s.photo.caption}`}
+                </figcaption>
+              </figure>
+            )}
+            {s.photo && !s.topo && (
+              <Photo image={s.photo.src} caption={s.photo.caption} alt={`Settore ${s.name}`} width={800} sizes="(min-width: 1024px) 720px, 100vw" class="mb-2" captionClass="text-[11px] text-stone-500 mt-1.5" imgClass="w-full h-auto rounded-xl" />
+            )}
+            {s.gpsText && (
+              <div class="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-xl border border-stone-200/80">
+                <span class="font-mono text-[11px] font-bold text-stone-700">{s.gpsText}</span>
+                <span class="shrink-0 flex items-center gap-3">
+                  <button type="button" data-sector-map={s.key} class="text-[11px] font-bold text-stone-700 hover:underline">Sulla mappa</button>
+                  <button type="button" data-copy={s.gpsText} data-copy-message="Coordinate del settore copiate!" class="text-[11px] font-bold text-orange-700 hover:underline">Copia</button>
+                  <a href={mapsDirectionsUrl(s.gps.lat, s.gps.lng)} target="_blank" rel="noopener noreferrer" class="text-[11px] font-bold text-blue-700 hover:underline">Naviga ↗</a>
+                </span>
+              </div>
+            )}
+            {!s.facts.length && !s.approach && !s.photo && !s.gpsText && <p class="text-[11px] text-stone-500">Le vie del settore sono nell'elenco qui sotto.</p>}
+          </div>
+        ))}
+      </section>
+    )}
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div class="lg:col-span-5 space-y-4">
+        {r.photo && (
+          <div class="bg-white rounded-3xl p-3 border border-stone-200 shadow-2xs">
+            <Photo image={r.photo.src} caption={r.photo.caption} alt={r.name} width={800} sizes="(min-width: 1024px) 460px, 100vw" badge captionClass="text-[11px] text-stone-500 mt-2 px-1" imgClass="w-full h-auto object-cover rounded-2xl" />
+            {r.gallery.length > 0 && (
+              <div class="mt-3 pt-3 border-t border-stone-100 grid grid-cols-2 gap-2">
+                {r.gallery.map(g => (
+                  <Photo image={g.src} caption={g.caption} width={360} sizes="(min-width: 1024px) 220px, 50vw" class="bg-stone-50 rounded-xl p-1.5 border border-stone-200" imgClass="w-full h-24 object-cover rounded-lg" captionClass="text-[10px] text-stone-500 mt-1 line-clamp-2 leading-tight" />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        {!r.photo && r.gallery.length > 0 && (
+          <div class="bg-white rounded-3xl p-3 border border-stone-200 shadow-2xs grid grid-cols-2 gap-2">
+            {r.gallery.map(g => (
+              <Photo image={g.src} caption={g.caption} width={360} sizes="(min-width: 1024px) 220px, 50vw" class="bg-stone-50 rounded-xl p-1.5 border border-stone-200" imgClass="w-full h-24 object-cover rounded-lg" captionClass="text-[10px] text-stone-500 mt-1 line-clamp-2 leading-tight" />
+            ))}
+          </div>
+        )}
+
+        <div class="bg-white rounded-3xl p-5 border border-stone-200 space-y-3.5 text-xs sm:text-sm">
+          <div>
+            <div class="text-[11px] font-bold uppercase text-stone-400 mb-1">🥾 Avvicinamento</div>
+            <ApproachBlock route={route} approach={approach} />
+          </div>
+          {(r.protectionType || r.gear) && (
+          <div class="pt-3 border-t border-stone-100">
+            <div class="text-[11px] font-bold uppercase text-stone-400 mb-1">🧗 Chiodatura e Materiale</div>
+            <p class="text-stone-700">{[r.protectionType, r.gear].filter(Boolean).join(' — ')}</p>
+          </div>
+          )}
+          <div class="pt-3 border-t border-stone-100">
+            <div class="text-[11px] font-bold uppercase text-stone-400 mb-1">⬇️ Discesa / Calata</div>
+            <p class="text-stone-700 leading-relaxed">{r.descent}</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="lg:col-span-7">
+          <div class="space-y-4">
+          {crag && (
+            <section data-grade-chart aria-labelledby="grade-chart-title" class="bg-white rounded-3xl p-5 border border-stone-200 shadow-2xs">
+              <div class="flex flex-wrap items-baseline justify-between gap-2 mb-2">
+                <h2 id="grade-chart-title" class="text-base font-extrabold text-stone-900">Vie per grado</h2>
+                <span class="text-[11px] text-stone-500">Tocca una barra per filtrare l'elenco</span>
+              </div>
+              <ul class="flex flex-wrap gap-x-4 gap-y-1 mb-3 text-xs text-stone-700">
+                {crag.bands.map(b => (
+                  <li class:list={['inline-flex items-center gap-1.5', `band-${b.key}`]}><span class="w-2.5 h-2.5 rounded-sm band-dot" aria-hidden="true"></span>{b.label} <strong class="text-stone-900">{b.count}</strong></li>
+                ))}
+              </ul>
+              <ul class="flex gap-4 mb-2 text-xs text-stone-700" aria-hidden="true">
+                <li class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-stone-600"></span>Salite</li>
+                <li class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-stone-600 opacity-35"></span>Da fare</li>
+              </ul>
+              <div role="group" aria-label="Numero di vie per grado" class="flex items-end gap-0.5 h-44 border-b border-stone-300 pt-2">
+                {crag.bars.map(b => (
+                  <button
+                    type="button"
+                    data-grade-bar={b.index}
+                    data-grade-label={b.index === 'progetto' ? 'Progetti' : `Vie di ${b.grade}`}
+                    disabled={b.count === 0}
+                    aria-pressed="false"
+                    aria-label={`${b.label ?? b.grade}: ${b.count} ${b.count === 1 ? 'via' : 'vie'}`}
+                    title={`${b.label ?? b.grade}: ${b.count} ${b.count === 1 ? 'via' : 'vie'}`}
+                    class:list={['grade-bar-btn flex-1 min-w-0 h-full flex flex-col justify-end items-center gap-0.5 sm:px-0.5 transition-opacity', b.count ? 'cursor-pointer' : 'cursor-default', `band-${b.band.key}`]}
+                  >
+                    <span data-bar-label class="text-[10px] font-bold text-stone-700 whitespace-nowrap">{b.count || ''}</span>
+                    {b.count ? (
+                      <span class="w-full rounded-t overflow-hidden flex flex-col" style={`height:${Math.max(6, Math.round((b.count / barMax) * 128))}px`}>
+                        <span data-bar-todo class="w-full grade-bar opacity-35" style="flex:1 1 auto"></span>
+                        <span data-bar-done class="w-full grade-bar" style="height:0%"></span>
+                      </span>
+                    ) : <span class="w-full rounded-t grade-bar-empty" style="height:2px"></span>}
+                  </button>
+                ))}
+              </div>
+              <div class="flex gap-0.5 mt-1" aria-hidden="true">
+                {crag.bars.map(b => <span class="flex-1 min-w-0 text-center font-mono text-[9px] sm:text-[11px] font-semibold text-stone-600 whitespace-nowrap">{b.grade}</span>)}
+              </div>
+              <p class="mt-3 text-[11px] text-stone-500 leading-relaxed">
+                {crag.mode.count > 1 && <>Grado più frequente: <strong class="text-stone-900">{crag.mode.grades.join(', ')}</strong> ({crag.mode.count} vie). </>}
+                {crag.projects > 0 && <>I progetti sono nella barra «Prog.». </>}
+                {crag.total - crag.graded - crag.projects > 0 && <>{crag.total - crag.graded - crag.projects} {crag.total - crag.graded - crag.projects === 1 ? 'via senza grado non è contata' : 'vie senza grado non sono contate'}. </>}
+                Sopra ogni barra: vie salite / totale. I gradi doppi (es. 6b+/6c) contano nel più alto.
+              </p>
+            </section>
+          )}
+          <div class="bg-white rounded-3xl p-5 border border-stone-200 shadow-2xs">
+            <div class="flex items-center justify-between gap-2 mb-3 min-h-9">
+              <h2 class="text-base font-extrabold text-stone-900"><span data-crag-title data-title-all={`Elenco Vie della Falesia (${r.cragRoutes.length})`}>Elenco Vie della Falesia ({r.cragRoutes.length})</span></h2>
+              <span class="flex flex-wrap justify-end gap-1.5">
+                {withSectors && <button type="button" data-sector-clear hidden class="text-xs font-bold text-orange-800 bg-orange-50 border border-orange-200 rounded-xl px-3 py-2">✕ Tutti i settori</button>}
+                <button type="button" data-crag-clear hidden class="text-xs font-bold text-orange-800 bg-orange-50 border border-orange-200 rounded-xl px-3 py-2">✕ Tutti i gradi</button>
+              </span>
+            </div>
+            {climbIds.length > 0 && (
+              <button type="button" data-crag-todo aria-pressed="false" class="w-full flex items-center justify-between gap-2 text-xs font-bold text-stone-800 bg-stone-50 border border-stone-200 rounded-xl px-3 py-2.5 mb-2">
+                <span>Solo vie da fare</span>
+                <span class="todo-switch" aria-hidden="true"><span></span></span>
+              </button>
+            )}
+            <p data-crag-empty hidden class="text-xs text-stone-600 text-center py-4">🎉 Nessuna via da fare con questo filtro.</p>
+            {r.cragRoutes.length === 0 ? (
+              <p class="text-xs text-stone-500">Nessun singolo tiro tabellato per questa area.</p>
+            ) : (
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr class="border-b border-stone-200 text-[10px] font-bold uppercase text-stone-400">
+                      <th class="py-2 pr-2 w-10"><span class="sr-only">Salita</span>✓</th><th class="py-2 pr-2">Via</th><th class="py-2 px-2">Grado</th><th class="py-2 px-2">Metri</th><th class="py-2 pl-2 text-right">Bellezza</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-stone-100">
+                    {cragRows.map(({ head, cr, i, num, sector }) => head ? (
+                      <tr data-sector-head={head.key} class="sector-head"><td colspan="5" class="pt-4 pb-1.5 text-[11px] font-extrabold uppercase tracking-wide text-stone-500">{head.num ? `${head.num} · ` : ''}{head.name} <span class="font-bold normal-case tracking-normal text-stone-400">({head.routes.length})</span></td></tr>
+                    ) : (
+                      <tr class="hover:bg-stone-50" data-crag-row={cragIndex(cr)} data-sector={sector?.key} data-crag-index={i} data-climb-id={climbIds[i]} data-name={cr.name} data-grade={cr.grade}>
+                        <td class="py-1.5 pr-2">
+                          <button
+                            type="button"
+                            data-toggle-completed={climbIds[i]}
+                            data-label-on="✓"
+                            data-label-off=""
+                            data-class-on="bg-emerald-600 border-emerald-600 text-white"
+                            data-class-off="bg-white border-stone-400 text-transparent"
+                            aria-pressed="false"
+                            aria-label={`Segna come salita: ${cr.name}`}
+                            class="w-8 h-8 rounded-lg border-2 flex items-center justify-center text-sm font-extrabold transition bg-white border-stone-400 text-transparent"
+                          ><span data-label></span></button>
+                        </td>
+                        <td class="py-2.5 pr-2">
+                          <div class="flex items-center gap-2">
+                            {num && <span class:list={['crag-num shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-extrabold band-badge', cragBand(cr) ? `band-${cragBand(cr).key}` : 'bg-stone-100 text-stone-600']} title={`Via numero ${num} del settore, da sinistra`}>{num}</span>}
+                            <div class="min-w-0">
+                              <div class="font-bold text-stone-900">{cr.name}</div>
+                              {!withSectors && cr.sectorTag && <div class="text-[10px] text-stone-400">{cr.sectorTag}</div>}
+                            </div>
+                          </div>
+                        </td>
+                        <td class="py-2.5 px-2">{cragBand(cr)
+                          ? <span class:list={['inline-flex items-center gap-1 font-mono font-bold px-2 py-0.5 rounded-md band-badge whitespace-nowrap', `band-${cragBand(cr).key}`]}><span class="w-1.5 h-1.5 rounded-full band-dot" aria-hidden="true"></span>{cr.grade}</span>
+                          : <span class="font-mono font-bold px-2 py-0.5 rounded-md bg-stone-100 text-stone-600">{cr.grade}</span>}</td>
+                        <td class="py-2.5 px-2 text-stone-500">{cr.meters || '-'}</td>
+                        <td class="py-2.5 pl-2 text-right font-mono text-amber-600 font-bold">{cr.stars}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+          </div>
+      </div>
+    </div>
+  </>)}
+  {!isCrag && (<>
+    <header class="flex flex-wrap items-end justify-between gap-x-6 gap-y-4 mb-4">
+      <div class="min-w-0 flex-[1_1_520px]">
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+          <a href={url(`vie/?settore=${r.sector.id}`)} class="font-bold text-stone-700 hover:text-stone-900">← Elenco vie</a>
+          <span class="text-stone-400" aria-hidden="true">/</span>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-orange-700">{sectorTitle(r.sectorLabel)}</span>
+        </div>
+        <h1 class="text-2xl sm:text-4xl font-extrabold text-stone-900 tracking-tight mt-2">{r.name}</h1>
+        <div class="flex flex-wrap items-center gap-2 mt-3">
+          <span class:list={['font-mono text-xs sm:text-sm font-extrabold px-2.5 py-0.5 rounded-lg border', gradeBadgeClass(r.gradeMax)]}>Max {r.gradeMax}</span>
+          {r.overallGrade && <span data-overall class:list={['font-mono text-xs sm:text-sm font-extrabold px-2.5 py-0.5 rounded-lg border', gradeBadgeClass(r.overallGrade)]} title={overallTitle}>{r.overallGrade}<span class="sr-only"> ({overallTitle})</span></span>}
+          {r.gradeObbl && <span class="route-chip">{r.gradeObbl} obbligatorio</span>}
+          {r.commitment && <span class="route-chip">Impegno {r.commitment}</span>}
+          {r.boltScale && <span class="route-chip">Chiodatura {r.boltScale}</span>}
+          {beauty > 0 && <span data-beauty class="route-chip text-amber-600" title={`Bellezza: ${beauty} su 5`}><span aria-hidden="true">{starsText(beauty)}</span><span class="sr-only">Bellezza {beauty} su 5</span></span>}
+          <span class="route-chip">{PROTECTION[r.protectionCategory] || r.protectionCategory} · difficoltà {LEVEL[r.difficultyLevel] || r.difficultyLevel}</span>
+          <VisitCount path={Astro.url.pathname} label="Visite a questa scheda" />
+        </div>
+        {r.summary && <p class="mt-3 text-sm sm:text-base text-stone-700 leading-relaxed max-w-3xl">{r.summary}</p>}
+      </div>
+      <div class="flex flex-wrap gap-2 w-full sm:w-auto">
+        {wallPitches.length > 0 && (
+          <button type="button" data-wall-open title="Un tiro alla volta, scritto grande, con lo schermo sempre acceso" class="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 text-sm font-extrabold text-white bg-stone-900 hover:bg-stone-700 px-4 min-h-[44px] rounded-xl">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20l6-10 4 6 2-3 6 7H3z" /></svg>In parete
+          </button>
+        )}
+        <button type="button" data-share data-share-title={r.name} data-share-text={`${r.name} (${grade.label}) — ${guide.shortTitle}`} title="Condividi il link a questa scheda" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 text-sm font-bold text-stone-700 hover:text-stone-900 bg-white px-4 min-h-[44px] rounded-xl border border-stone-200">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8.684 13.342C8.886 12.938 9 12.482 9 12s-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
+          </svg>
+          Condividi
+        </button>
+        <a href={url(`via/${route.id}/stampa/`)} data-print-link title="Scheda da stampare o salvare in PDF" aria-label="Scheda da stampare (PDF)" class="shrink-0 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-stone-700 hover:text-stone-900 bg-white px-3.5 min-h-[44px] rounded-xl border border-stone-200 no-underline">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M7 9V3h10v6M7 18H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z" /></svg><span class="hidden sm:inline">Stampa</span>
+        </a>
+        <button
+          type="button"
+          data-toggle-completed={route.id}
+          data-label-on="✓ Via salita"
+          data-label-off="Segna come salita"
+          data-class-on="bg-emerald-600 text-white border-emerald-600"
+          data-class-off="bg-white text-stone-700 border-stone-200 hover:border-emerald-400"
+          aria-pressed="false"
+          class="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 text-sm font-bold px-4 min-h-[44px] rounded-xl border transition bg-white text-stone-700 border-stone-200 hover:border-emerald-400"
+        >
+          <span data-label>Segna come salita</span>
+        </button>
+      </div>
+    </header>
+
+    {alerts.length > 0 && (
+      <section aria-label="Avvisi sulle condizioni" class="flex flex-col gap-2 mb-4">
+        {alerts.map(a => (
+          <div role="note" data-alert-until={a.until ? isoDay(a.until) : undefined} class:list={['rounded-2xl border px-4 py-3 text-sm flex gap-3 items-start', ALERT_LEVELS[a.level].box]}>
+            <span aria-hidden="true" class="text-base leading-none mt-0.5">{ALERT_LEVELS[a.level].icon}</span>
+            <div>
+              <div class="text-[11px] font-extrabold uppercase tracking-wide">{ALERT_LEVELS[a.level].label} · {formatDate(a.date)}{a.until && <> · fino al {formatDate(a.until)}</>}</div>
+              <p class="leading-relaxed">{a.text}</p>
+            </div>
+          </div>
+        ))}
+      </section>
+    )}
+
+
+    {routeFacts.length > 0 && (
+      <dl class="route-facts mb-4" aria-label="Dati della via">
+        {routeFacts.map(([label, value, ic]) => (
+          <div class="bg-white px-3.5 py-3 min-w-0">
+            <dt class="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wide text-stone-500">
+              <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d={FACT_ICONS[ic]} /></svg>{label}
+            </dt>
+            <dd class="mt-1 text-sm sm:text-base font-extrabold text-stone-900">{value}</dd>
+          </div>
+        ))}
+        <div data-sun-fact hidden class="bg-white px-3.5 py-3 min-w-0">
+          <dt class="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wide text-amber-700">
+            <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d={FACT_ICONS.sun} /></svg>Sole oggi
+          </dt>
+          <dd data-sun-fact-value class="mt-1 text-sm sm:text-base font-extrabold text-stone-900"></dd>
+        </div>
+      </dl>
+    )}
+
+    <nav aria-label="Vai a" class="route-jump lg:hidden -mx-4 px-4 py-2 mb-4 flex gap-1.5 overflow-x-auto">
+      {(sketch.length > 0 || r.photo) && <a href="#schizzo">{sketch.length > 0 ? 'Schizzo' : 'Foto'}</a>}
+      <a href="#tiri">Tiri</a>
+      <a href="#discesa">Discesa</a>
+      {hasArrivare && <a href="#arrivare">{hasDescentTrack ? 'Mappa' : 'Come arrivare'}</a>}
+      {(gearFacts.length > 0 || checkedOn) && <a href="#materiale">Materiale</a>}
+      {place && <a href="#sole-meteo">Meteo</a>}
+    </nav>
+
+    <div class="flex flex-wrap gap-6 items-start">
+      {(sketch.length > 0 || r.photo) && (
+        <div id="schizzo" class="route-side flex-[1_1_400px] min-w-0 lg:sticky lg:top-20 scroll-mt-32">
+          {sketch.length > 0
+            ? <SketchBox sketch={sketch} legend={sketchLegend} pitchData={sketchPitchData} hasPitchSegments={hasPitchSegments} />
+            : r.photo && (
+              <div class="bg-white rounded-3xl p-3 border border-stone-200 shadow-2xs">
+                <Photo image={r.photo.src} caption={r.photo.caption} alt={r.name} width={800} sizes="(min-width: 1024px) 460px, 100vw" badge captionClass="text-[11px] text-stone-500 mt-2 px-1" imgClass="w-full h-auto object-cover rounded-2xl" />
+              </div>
+            )}
+        </div>
+      )}
+
+      <section id="tiri" aria-labelledby="tiri-title" class="flex-[1_1_480px] min-w-0 scroll-mt-32">
+        <div class="flex items-baseline justify-between gap-2 mb-3">
+          <h2 id="tiri-title" class="text-lg sm:text-xl font-extrabold text-stone-900">La salita, tiro per tiro</h2>
+          <span class="text-xs text-stone-500" data-pitch-counter>Tiri saliti: <strong class="text-stone-900" data-pitch-progress data-pitch-total={r.pitches.length}>0 di {r.pitches.length}</strong></span>
+        </div>
+        <ol class="route-timeline" aria-label="Dall'attacco alla discesa">
+          <li class="tl-item">
+            <span class="tl-rail" aria-hidden="true"><span class="tl-dot tl-dot-start"></span></span>
+            <div class="tl-body pb-4">
+              <div class="text-sm font-extrabold text-stone-900">Attacco</div>
+              {(attaccoText || hasArrivare) && (
+                <p class="text-xs sm:text-sm text-stone-600 mt-0.5">{attaccoText} {hasArrivare && <a href="#arrivare" class="font-bold text-orange-700 hover:underline whitespace-nowrap">{arrivareTitle} ↓</a>}</p>
+              )}
+            </div>
+          </li>
+          {r.pitches.map((p, idx) => (
+            <li class="tl-item tl-pitch">
+              <span class="tl-rail" aria-hidden="true"><span class="tl-dot" data-pitch-dot={idx}></span></span>
+              <div class="tl-body pb-4">
+                <article data-pitch={idx} class="pitch-card bg-white rounded-2xl border-2 border-stone-200 p-3 sm:p-3.5 shadow-2xs">
+                  <div class="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      data-pitch-toggle={idx}
+                      aria-pressed="false"
+                      aria-label={`Segna il tiro ${p.num} come salito`}
+                      class="w-8 h-8 shrink-0 rounded-lg border flex items-center justify-center text-sm font-bold transition bg-white border-stone-300 text-transparent hover:border-emerald-500"
+                    >✓</button>
+                    <button type="button" data-pitch-select={idx} aria-pressed="false" aria-label={`${p.num}: mostra sullo schizzo`} class="pitch-select flex-1 min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-left py-1 rounded-lg">
+                      <span class="font-extrabold text-base text-stone-900">{p.num}</span>
+                      <span class:list={['font-mono text-xs font-extrabold px-2 py-0.5 rounded-lg border', gradeBadgeClass(p.grade)]}>{p.grade}</span>
+                      {p.length && <span class="text-sm font-semibold text-stone-500">{p.length}</span>}
+                      {p.bolts && <span class="text-xs text-stone-500">· {p.bolts}</span>}
+                    </button>
+                  </div>
+                  {p.desc && <p class="mt-2 sm:ml-[42px] text-sm text-stone-700 leading-relaxed">{p.desc}</p>}
+                </article>
+                {idx < r.pitches.length - 1 && <div class="mt-2 text-xs font-bold text-stone-500">Sosta {pitchEnd(idx)}</div>}
+              </div>
+            </li>
+          ))}
+          <li class="tl-item">
+            <span class="tl-rail tl-rail-end" aria-hidden="true"><span class="tl-dot tl-dot-descent"></span></span>
+            <div class="tl-body">
+              <section id="discesa" aria-labelledby="discesa-title" data-descent class="descent-card rounded-2xl border px-4 py-3 scroll-mt-32">
+                <h3 id="discesa-title" class="text-sm sm:text-base font-extrabold">Discesa{r.descentTime && ` · ${r.descentTime}`}</h3>
+                {r.descent && <p class="mt-1 text-sm leading-relaxed">{r.descent}</p>}
+                {calate.length > 0 && (
+                  <ul data-calate class="mt-2 flex flex-col gap-1.5">
+                    {calate.map(c => (
+                      <li class="calata-item flex items-center gap-2 rounded-xl px-3 py-2 text-xs">
+                        <span class="calata-dot" aria-hidden="true">↓</span>
+                        <span><strong>{c.name}</strong>{c.rappel && <> · doppia {c.rappel}</>}{c.anchor && <> · {c.anchor}</>}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {hasDescentTrack && <p data-descent-track class="mt-2 text-xs"><strong>Sentiero di discesa: {formatDistance(approach.descentDistance)}</strong>, in azzurro sulla <a href="#arrivare" class="font-bold underline">mappa ↓</a></p>}
+                {hasSketchDescent && <p class="mt-1 text-xs opacity-90">Sullo schizzo è la linea azzurra tratteggiata.</p>}
+              </section>
+            </div>
+          </li>
+        </ol>
+      </section>
+    </div>
+
+    {hasArrivare && (
+      <section id="arrivare" aria-labelledby="arrivare-title" class="bg-white rounded-3xl p-4 sm:p-5 border border-stone-200 shadow-2xs mt-6 text-xs sm:text-sm scroll-mt-32">
+        <h2 id="arrivare-title" class="text-lg sm:text-xl font-extrabold text-stone-900 mb-3">{arrivareTitle}</h2>
+        <ApproachBlock route={route} approach={approach} wide />
+      </section>
+    )}
+
+    <SunWeather lat={place?.lat} lng={place?.lng} exposure={r.exposure} class="mt-5" />
+
+    {(gearFacts.length > 0 || checkedOn) && (
+    <section id="materiale" aria-labelledby="materiale-title" class="bg-white rounded-3xl p-4 sm:p-5 border border-stone-200 shadow-2xs mt-5 scroll-mt-32">
+      <h2 id="materiale-title" class="text-lg sm:text-xl font-extrabold text-stone-900 mb-3">Materiale e chiodatura</h2>
+      {gearFacts.length > 0 && (
+        <dl class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
+          {gearFacts.map(([label, value, tag]) => (
+            <div><dt class="text-[11px] font-bold uppercase text-stone-500">{label}</dt><dd class="mt-1 text-stone-800">{tag && <span class="font-mono font-bold text-xs px-1.5 py-0.5 rounded-md bg-stone-100 text-stone-700 mr-1.5">{tag}</span>}{value}</dd></div>
+          ))}
+        </dl>
+      )}
+      {checkedOn && <p data-checked-on class="mt-4 text-[11px] text-stone-500">Informazioni verificate il {checkedOn}</p>}
+    </section>
+    )}
+
+    {((sketch.length > 0 && r.photo) || r.gallery.length > 0) && (
+      <section aria-labelledby="foto-title" class="bg-white rounded-3xl p-4 sm:p-5 border border-stone-200 shadow-2xs mt-5">
+        <h2 id="foto-title" class="text-lg sm:text-xl font-extrabold text-stone-900 mb-3">Foto</h2>
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          {sketch.length > 0 && r.photo && (
+            <Photo image={r.photo.src} caption={r.photo.caption} alt={r.name} width={480} sizes="(min-width: 640px) 360px, 50vw" class="bg-stone-50 rounded-xl p-1.5 border border-stone-200" imgClass="w-full h-36 object-cover rounded-lg" captionClass="text-[10px] text-stone-500 mt-1 line-clamp-2 leading-tight" />
+          )}
+          {r.gallery.map(g => (
+            <Photo image={g.src} caption={g.caption} width={480} sizes="(min-width: 640px) 360px, 50vw" class="bg-stone-50 rounded-xl p-1.5 border border-stone-200" imgClass="w-full h-36 object-cover rounded-lg" captionClass="text-[10px] text-stone-500 mt-1 line-clamp-2 leading-tight" />
+          ))}
+        </div>
+      </section>
+    )}
+  </>)}
+
+    {sketch.length > 0 && (
+      <dialog data-sketch-full class="sketch-full" aria-labelledby="sketch-full-title">
+        <div data-sketch-full-stage class="sketch-full-stage">
+          <div data-sketch-full-canvas class="sketch-full-canvas"></div>
+        </div>
+        <div class="sketch-full-top">
+          <button type="button" data-sketch-full-close class="sketch-full-btn">✕ Chiudi</button>
+          <span id="sketch-full-title" data-sketch-full-title class="sketch-full-chip truncate"></span>
+          <div role="group" aria-label="Vista dello schizzo" data-sketch-view-switch data-sketch-full-view hidden class="sketch-view">
+            <button type="button" data-sketch-view-btn="foto" aria-pressed="true">📷 Foto</button>
+            <button type="button" data-sketch-view-btn="disegno" aria-pressed="false">✏️ Disegno</button>
+          </div>
+        </div>
+        <div class="sketch-full-zoom" role="group" aria-label="Ingrandimento">
+          <button type="button" data-sketch-zoom="in" aria-label="Ingrandisci">+</button>
+          <button type="button" data-sketch-zoom="out" aria-label="Rimpicciolisci">−</button>
+        </div>
+        <div class="sketch-full-bottom">
+          <div data-sketch-full-info hidden class="sketch-full-info"></div>
+          <div class="flex items-end gap-2">
+            <div data-sketch-full-chips class="sketch-full-chips" aria-label="Tiri di questa parte"></div>
+            <span class="sketch-full-hint">🤏 Due dita per ingrandire · trascina per spostare</span>
+          </div>
+        </div>
+      </dialog>
+    )}
+
+    {reportsOn && (
+      <section aria-label="Segnala un problema" class="mt-6 bg-white rounded-3xl p-4 sm:p-5 border border-stone-200 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+        <div class="min-w-0">
+          <p class="text-sm font-extrabold text-stone-900">Hai trovato qualcosa che non va?</p>
+          <p class="text-xs text-stone-600">Chiodi mancanti, roccia instabile, sentiero cambiato, un errore nella scheda: anche con una foto.</p>
+        </div>
+        <button type="button" data-report-open class="shrink-0 inline-flex items-center gap-1.5 text-sm font-extrabold text-orange-800 bg-orange-50 hover:bg-orange-100 border border-orange-200 px-4 min-h-[44px] rounded-xl">⚠️ Segnala un problema su questa via</button>
+      </section>
+    )}
+    {reportsOn && <ReportForm url={guide.reportsUrl} routeId={route.id} routeName={r.name} places={reportPlaces} />}
+
+    {wallPitches.length > 0 && (
+      <dialog id="wall-dialog" data-pitches={JSON.stringify(wallPitches)} aria-labelledby="wall-num" class="wall-dialog">
+        <div class="wall-inner">
+          <div class="flex items-center justify-between gap-3">
+            <span data-wall-count class="text-sm font-bold opacity-80"></span>
+            <button type="button" data-wall-close class="wall-btn-ghost">✕ Chiudi</button>
+          </div>
+          <div class="flex-1 flex flex-col justify-center gap-4 py-4">
+            <div class="flex items-center gap-3 flex-wrap">
+              <h2 id="wall-num" data-wall-num class="text-5xl font-extrabold tracking-tight"></h2>
+              <span data-wall-grade class="wall-grade"></span>
+            </div>
+            <p data-wall-meta class="text-xl font-bold opacity-90"></p>
+            <p data-wall-desc class="text-xl leading-relaxed"></p>
+            <p data-wall-sosta class="text-base font-bold opacity-80"></p>
+            {sketch.length > 0 && <button type="button" data-wall-sketch class="wall-btn-ghost self-start">Vedi sullo schizzo</button>}
+          </div>
+          <button type="button" data-wall-done aria-pressed="false" class="wall-done"></button>
+          <div class="grid grid-cols-2 gap-3 mt-3">
+            <button type="button" data-wall-prev class="wall-btn">← Tiro prima</button>
+            <button type="button" data-wall-next class="wall-btn"></button>
+          </div>
+          <p data-wall-awake class="text-xs opacity-70 mt-3 text-center"></p>
+        </div>
+      </dialog>
+    )}
+
+    <nav class="mt-8 grid grid-cols-2 gap-3 text-xs" aria-label="Schede vicine">
+      {prev ? (
+        <a href={url(`via/${prev.id}/`)} class="bg-white rounded-2xl border border-stone-200 p-3 hover:border-orange-400 transition">
+          <span class="block text-[10px] font-bold uppercase text-stone-400">← Precedente</span>
+          <span class="font-bold text-stone-800 line-clamp-1">{prev.data.name}</span>
+        </a>
+      ) : <span />}
+      {next && (
+        <a href={url(`via/${next.id}/`)} class="bg-white rounded-2xl border border-stone-200 p-3 hover:border-orange-400 transition text-right">
+          <span class="block text-[10px] font-bold uppercase text-stone-400">Successiva →</span>
+          <span class="font-bold text-stone-800 line-clamp-1">{next.data.name}</span>
+        </a>
+      )}
+    </nav>
+  </div>
+</Base>
+
+<script>
+  import { initRouteDetail, initGradeChart, initTopo } from '../../scripts/route-detail.js';
+  import { initApproachMap } from '../../scripts/approach-map.js';
+  import { initSun } from '../../scripts/sun.js';
+  import { initWeather } from '../../scripts/weather.js';
+  import { initWallMode } from '../../scripts/wall-mode.js';
+  import { initReportForm } from '../../scripts/report.js';
+  initRouteDetail();
+  initSun();
+  initWeather();
+  initWallMode();
+  initReportForm();
+  initGradeChart();
+  initTopo();
+  initApproachMap();
+</script>

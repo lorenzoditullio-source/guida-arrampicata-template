@@ -1,0 +1,285 @@
+---
+// Scheda da stampare (A4) di una via o di una falesia: si stampa o si salva in PDF dal
+// menu di stampa del browser. Stessi dati e stesso schizzo della scheda online.
+import { beautyValue, starsText, checkedText } from '../../../lib/route-info.js';
+import type { GetStaticPaths } from 'astro';
+import '../../../styles/global.css';
+import QRCode from 'qrcode';
+import { getImage } from 'astro:assets';
+import { getRoutes, getGuide, getApproach, url, sectorTitle } from '../../../lib/data.js';
+import { buildRouteSketch } from '../../../lib/route-sketch.js';
+import { gradeInfo, cragLength } from '../../../lib/crag.js';
+import { cragSectorList, showSectors, hasGps as sectorHasGps } from '../../../lib/crag-sectors.js';
+import { topoLines, renderTopoSvg } from '../../../lib/topo.js';
+import { activeAlerts, ALERT_LEVELS, formatDate } from '../../../lib/alerts.js';
+import { iconPaths } from '../../../lib/icons.js';
+import { formatDistance } from '../../../lib/approach.js';
+
+export const getStaticPaths = (async () => {
+  const routes = await getRoutes();
+  return routes.map(route => ({ params: { id: route.id }, props: { route } }));
+}) satisfies GetStaticPaths;
+
+const { route } = Astro.props;
+const r = route.data;
+const isCrag = r.type === 'falesia';
+const guide = await getGuide();
+const grade = gradeInfo(r);
+const pageHref = url(`via/${route.id}/`);
+// PDF creato dopo la build da tools/make-pdfs.mjs; si salva col nome della via
+const pdfHref = url(`via/${route.id}/scheda-${route.id}.pdf`);
+const pdfName = `${r.name.replace(/[\\/:*?"<>|]+/g, '-').trim()}.pdf`;
+const pageUrl = new URL(pageHref, Astro.site).href;
+// Codice QR della scheda online (disegnato qui, nessun servizio esterno)
+const qr = await QRCode.toString(pageUrl, { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#1c1917', light: '#ffffff' } });
+const rs = await buildRouteSketch(r, { forPrint: true });
+const approach = await getApproach(route);
+const approachMap = approach.show ? {
+  parking: approach.parking,
+  attacco: approach.attacco,
+  precise: approach.precise,
+  line: approach.line,
+  descent: approach.descent,
+  sectors: approach.sectors || [],
+} : null;
+const alerts = activeAlerts(r.alerts);
+// Foto principale: per le falesie, o per le vie senza schizzo. In JPEG come le foto
+// dello schizzo, perché il PDF resti leggero (le foto delle schede da stampare non
+// entrano nel download per l'offline: vedi integrations/service-worker.mjs)
+const photo = r.photo && (isCrag || rs.sketch.length === 0)
+  ? await getImage({ src: r.photo.src, width: Math.min(1000, r.photo.src.width), format: 'jpeg', quality: 72 })
+  : null;
+const lengthText = isCrag ? cragLength(r.cragRoutes, r.length) : r.length;
+const facts = (isCrag
+  ? [grade.label, lengthText, r.exposure, r.season, beautyValue(r.beauty) && starsText(r.beauty)]
+  : [`Max ${r.gradeMax}${r.gradeObbl ? ` (${r.gradeObbl} obbl.)` : ''}`, r.overallGrade && `complessiva ${r.overallGrade}`, r.commitment && `impegno ${r.commitment}`,
+     `${r.pitches.length} ${r.pitches.length === 1 ? 'tiro' : 'tiri'}`, r.length, r.wallHeight && `dislivello ${r.wallHeight}`, r.exposure,
+     r.climbTime && `salita ${r.climbTime}`, beautyValue(r.beauty) && starsText(r.beauty)]
+).filter(Boolean);
+// Materiale e chiodatura: solo le voci compilate
+const gearLine = [
+  [r.type === 'multipitch' && r.boltScale, r.protectionType].filter(Boolean).join(' '),
+  r.gear,
+  r.type === 'multipitch' && r.rope && `corda ${r.rope}`,
+  r.type === 'multipitch' && r.belays && `soste: ${r.belays}`,
+  r.rock && `roccia: ${r.rock}`,
+].filter(Boolean).join(' — ');
+const retreat = r.type === 'multipitch' ? r.retreat : '';
+const checkedOn = checkedText(r.checkedOn);
+const coord = (p: [number, number] | null) => (p ? `${p[0].toFixed(5)}, ${p[1].toFixed(5)}` : '');
+const approachLine = [
+  approach.distance !== null && `${formatDistance(approach.distance)} di sentiero`,
+  r.approachTime,
+  r.approachGain && `dislivello ${r.approachGain}`,
+].filter(Boolean).join(' · ');
+const buildDate = new Date().toLocaleDateString('it-IT');
+// Falesie con molte vie: l'elenco va su due colonne affiancate
+// Con i settori: un titolo per settore (con esposizione, tempo e coordinate) e le vie numerate
+const sectorList = isCrag ? cragSectorList(r) : [];
+const withSectors = showSectors(sectorList);
+const sectorInfo = s => [s.exposure, s.sun && `sole ${s.sun}`, s.approachTime && `${s.approachTime} dal parcheggio`, sectorHasGps(s) && `${s.gps.lat.toFixed(5)}, ${s.gps.lng.toFixed(5)}`].filter(Boolean).join(' · ');
+// Foto dei settori con le vie numerate (in JPEG come le altre foto della scheda)
+const topos = withSectors ? await Promise.all(sectorList.filter(s => s.photo && topoLines(s).length).map(async s => ({
+  s,
+  img: await getImage({ src: s.photo.src, width: Math.min(1100, s.photo.src.width), format: 'jpeg', quality: 72 }),
+  aspect: s.photo.src.width / s.photo.src.height,
+  svg: renderTopoSvg({ aspect: s.photo.src.width / s.photo.src.height, lines: topoLines(s) }),
+}))) : [];
+type PrintRow = { head?: any; c?: any; num?: number | null };
+const cragList: PrintRow[] = !isCrag ? [] : withSectors
+  ? sectorList.flatMap(s => [{ head: s }, ...s.routes.map(x => ({ c: x.route, num: x.num }))])
+  : r.cragRoutes.map(c => ({ c }));
+// Le due colonne si dividono a metà; un titolo di settore non resta in fondo a una colonna da solo
+let cut = Math.ceil(cragList.length / 2);
+if (cragList[cut - 1]?.head) cut--;
+const cragHalves = isCrag && r.cragRoutes.length > 12 ? [cragList.slice(0, cut), cragList.slice(cut)] : [cragList];
+// Didascalia della mappa: solo ciò che c'è davvero
+const mapCaption = [
+  approach.line.length > 1 && 'arancione: sentiero di accesso',
+  approach.descent.length > 1 && 'blu tratteggiato: discesa',
+  approach.attacco && !approach.precise && 'cerchio tratteggiato: zona dell\'attacco',
+  (approach.sectors || []).length > 0 && 'cerchi numerati: settori',
+].filter(Boolean).join(' · ');
+---
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{r.name} — scheda da stampare — {guide.shortTitle}</title>
+  <meta name="robots" content="noindex" />
+  <link rel="canonical" href={pageUrl} />
+  <link rel="icon" href={url(iconPaths(guide).favicon)} type={iconPaths(guide).faviconType} />
+</head>
+<body class="print-body">
+  <div class="print-toolbar no-print" role="region" aria-label="Stampa">
+    <a href={pageHref} class="print-back">← Torna alla scheda</a>
+    <a href={pdfHref} download={pdfName} data-print-pdf data-title={r.name} class="print-now">📄 Scarica il PDF</a>
+    <button type="button" data-print-now class="print-alt">🖨 Stampa</button>
+    <p class="print-hint" data-print-hint aria-live="polite">Il PDF si salva tra i download: da lì lo apri, lo stampi o lo mandi. Formato A4, verticale.</p>
+  </div>
+
+  <article class="print-sheet" data-print-sheet>
+    <header class="ps-head">
+      <div class="min-w-0">
+        <div class="ps-sector">{sectorTitle(r.sectorLabel)}</div>
+        <h1 class="ps-title">{r.name}</h1>
+        <div class="ps-facts">{facts.join(' · ')}</div>
+        {r.openers && <div class="ps-small">Apritori / attrezzatori: {r.openers}</div>}
+      </div>
+      <div class="ps-qr">
+        <span class="ps-qr-code" set:html={qr} role="img" aria-label="Codice QR della scheda online" />
+        <span>Scheda online<br />e aggiornamenti</span>
+      </div>
+    </header>
+
+    {alerts.length > 0 && (
+      <section class="ps-alerts avoid-break" aria-label="Avvisi">
+        {alerts.map(a => <p><strong>{ALERT_LEVELS[a.level].label} ({formatDate(a.date)}):</strong> {a.text}</p>)}
+      </section>
+    )}
+
+    {r.summary && <p class="ps-summary">{r.summary}</p>}
+
+    <div class="ps-grid">
+      <div class="ps-side">
+        {rs.sketch.map(s => (
+          <figure class="ps-sketch avoid-break">
+            {rs.sketch.length > 1 && <figcaption class="ps-small ps-strong">{s.name}</figcaption>}
+            <div class="ps-sketch-frame">
+              {s.photo && <img src={s.photo.img.src} alt="" style={s.photo.style} />}
+              <Fragment set:html={s.svg} />
+            </div>
+            {s.wallSvg && (<>
+              <p class="ps-small ps-view-cap">Tracciato sulla foto</p>
+              <div class="ps-sketch-frame ps-sketch-wall"><Fragment set:html={s.wallSvg} /></div>
+              <p class="ps-small ps-view-cap">Schizzo</p>
+            </>)}
+          </figure>
+        ))}
+        {rs.legend.length > 0 && (
+          <ul class="ps-legend" aria-label="Legenda dello schizzo">
+            {rs.legend.map(it => <li><span set:html={it.svg} />{it.label}</li>)}
+          </ul>
+        )}
+        {photo && (
+          <figure class="ps-photo avoid-break">
+            <img src={photo.src} alt={r.photo.caption || r.name} />
+            {r.photo.caption && <figcaption class="ps-small">{r.photo.caption}</figcaption>}
+          </figure>
+        )}
+      </div>
+
+      <div class="ps-main">
+        {!isCrag && (
+          <section aria-labelledby="ps-relazione">
+            <h2 id="ps-relazione" class="ps-h2">Relazione</h2>
+            <ol class="ps-pitches">
+              {r.pitches.map((p, i) => (
+                <li class="avoid-break">
+                  <span class="ps-box" aria-hidden="true"></span>
+                  <div>
+                    <strong>{p.num}</strong> · <strong>{p.grade}</strong>{p.length && <> · {p.length}</>}{p.bolts && <> · {p.bolts}</>}
+                    {p.desc && <div class="ps-desc">{p.desc}</div>}
+                    {i < r.pitches.length - 1 && <div class="ps-small">Sosta {rs.pitchEnd(i)}</div>}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+        <section aria-labelledby="ps-discesa" class="avoid-break">
+          <h2 id="ps-discesa" class="ps-h2">Discesa{!isCrag && r.descentTime && ` · ${r.descentTime}`}</h2>
+          {r.descent && <p class="ps-text">{r.descent}</p>}
+          {rs.calate.length > 0 && (
+            <ul class="ps-text">
+              {rs.calate.map(c => <li><strong>{c.name}</strong>{c.rappel && <> · doppia {c.rappel}</>}{c.anchor && <> · {c.anchor}</>}</li>)}
+            </ul>
+          )}
+          {approach.descent.length > 1 && <p class="ps-small">Sentiero di discesa: {formatDistance(approach.descentDistance)} (in blu tratteggiato sulla mappa).</p>}
+        </section>
+        {(gearLine || retreat || checkedOn) && (
+          <section aria-labelledby="ps-materiale" class="avoid-break">
+            <h2 id="ps-materiale" class="ps-h2">Materiale e chiodatura</h2>
+            {gearLine && <p class="ps-text">{gearLine}</p>}
+            {retreat && <p class="ps-text"><strong>Via di fuga:</strong> {retreat}</p>}
+            {checkedOn && <p class="ps-small">Informazioni verificate il {checkedOn}</p>}
+          </section>
+        )}
+      </div>
+    </div>
+
+    {topos.length > 0 && (
+      <section aria-labelledby="ps-topo">
+        <h2 id="ps-topo" class="ps-h2">Settori</h2>
+        <div class:list={['ps-topos', topos.length > 1 && 'ps-topos-2']}>
+          {topos.map(t => (
+            <figure class="ps-topo avoid-break">
+              <div class="ps-topo-frame" style={`aspect-ratio:${t.aspect.toFixed(4)}`}>
+                <img src={t.img.src} alt={`Settore ${t.s.name}`} />
+                <Fragment set:html={t.svg} />
+              </div>
+              <figcaption class="ps-small"><strong>{t.s.num ? `${t.s.num} · ` : ''}{t.s.name}</strong> — vie numerate da sinistra, come nell'elenco</figcaption>
+            </figure>
+          ))}
+        </div>
+      </section>
+    )}
+
+    {isCrag && r.cragRoutes.length > 0 && (
+      <section aria-labelledby="ps-vie">
+        <h2 id="ps-vie" class="ps-h2">Vie ({r.cragRoutes.length})</h2>
+        <div class:list={['ps-tables', cragHalves.length > 1 && 'ps-tables-2']}>
+          {cragHalves.map(half => (
+            <table class="ps-table">
+              <thead><tr><th aria-label="Salita"></th><th>Via</th><th>Grado</th><th>m</th><th>Bellezza</th></tr></thead>
+              <tbody>
+                {half.map(({ head, c, num }) => head ? (
+                  <tr class="ps-sector-row">
+                    <td colspan="5"><strong>{head.num ? `${head.num} · ` : ''}{head.name}</strong> <span class="ps-small">({head.routes.length}){sectorInfo(head) && ` — ${sectorInfo(head)}`}</span>{head.approach && <span class="ps-small ps-block">{head.approach}</span>}</td>
+                  </tr>
+                ) : (
+                  <tr>
+                    <td><span class="ps-box" aria-hidden="true"></span></td>
+                    <td>{num && <span class="ps-num">{num}</span>}{c.name}{!withSectors && c.sectorTag && <span class="ps-small"> · {c.sectorTag}</span>}</td>
+                    <td class="ps-mono">{c.grade}</td>
+                    <td>{c.meters && c.meters !== '-' ? String(c.meters).replace(/\s*m$/, '') : ''}</td>
+                    <td class="ps-mono">{c.stars}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ))}
+        </div>
+      </section>
+    )}
+
+    <section class="ps-approach avoid-break" aria-labelledby="ps-avv">
+      <div>
+        <h2 id="ps-avv" class="ps-h2">Avvicinamento{approachLine && <span class="ps-small"> · {approachLine}</span>}</h2>
+        {r.approach && <p class="ps-text">{r.approach}</p>}
+        <p class="ps-text ps-coords">
+          {approach.attacco && <><strong>{approach.precise ? 'Attacco' : 'Zona'}:</strong> {coord(approach.attacco)}{r.gps.note && <> ({r.gps.note})</>}<br /></>}
+          {approach.parking && <><strong>Parcheggio {approach.parking.code}:</strong> {coord(approach.parking.at)}</>}
+        </p>
+      </div>
+      {approachMap && (
+        <div class="ps-map-wrap">
+          <div class="ps-map" data-print-map={JSON.stringify(approachMap)} role="img" aria-label="Mappa dell'avvicinamento"></div>
+          {mapCaption && <div class="ps-small">{mapCaption.charAt(0).toUpperCase() + mapCaption.slice(1)}</div>}
+        </div>
+      )}
+    </section>
+
+    <footer class="ps-foot">
+      <span>{guide.title} · {guide.edition} · {guide.license} · L'arrampicata è un'attività pericolosa: verifica sempre le condizioni sul posto.</span>
+      <span><span data-print-date-label>Stampata il</span> <span data-print-date>{buildDate}</span></span>
+    </footer>
+  </article>
+
+  <script>
+    import { initPrintPage } from '../../../scripts/print-page.js';
+    initPrintPage();
+  </script>
+</body>
+</html>

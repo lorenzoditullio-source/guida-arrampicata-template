@@ -1,0 +1,28 @@
+# Informazioni generali della guida (copertina, crediti, bibliografia).
+# Si cambiano dall'editor: «Personalizza la guida».
+accent: arancio
+header: scuro
+icon: ""
+appName: ""
+shareText: ""
+description: ""
+title: Guida di arrampicata di esempio
+shortTitle: Guida di esempio
+edition: v. 1.0
+license: CC BY-NC 4.0
+author: Nome dell'autore
+area: Zona di esempio
+tagline: Vie e falesie della zona
+mapCenter:
+  lat: 42.5005
+  lng: 12.9015
+  zoom: 15
+bibliography:
+  - "*Titolo di un libro di esempio*, Editore di esempio (2020)."
+  - Siti web e archivi consultati (esempio).
+contactEmail: ""
+donationUrl: ""
+goatcounter: ""
+googleSiteVerification: ""
+sections: {}
+reportsUrl: ""

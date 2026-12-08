@@ -1,0 +1,8 @@
+# Pin sulla mappa della home. Coordinate in gradi decimali (WGS84). Punto di esempio.
+ordine: 50
+kind: parcheggio
+code: P1
+title: Parcheggio di esempio
+subtitle: Accesso alla parete e alla falesia di esempio
+lat: 42.49985
+lng: 12.90102

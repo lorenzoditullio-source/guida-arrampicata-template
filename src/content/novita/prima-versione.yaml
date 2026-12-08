@@ -1,0 +1,10 @@
+# Novità della guida: una scheda per ogni aggiornamento, mostrata una volta a chi torna
+# a usare la guida e nella pagina «Novità». Questa è la prima.
+version: v. 1.0
+date: 2026-12-08
+title: La guida è online
+items:
+  - "**Vie e falesie** con relazioni, schizzi, mappe dell'avvicinamento e schede da stampare."
+  - "**Funziona senza campo**: dopo la prima apertura la guida resta sul telefono."
+  - text: "**Segnala un problema**: chiodo mancante, sentiero franato? Raccontalo dalla scheda, anche con una foto."
+    requires: segnalazioni

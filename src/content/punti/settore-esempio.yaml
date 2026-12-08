@@ -1,0 +1,9 @@
+# Pin sulla mappa della home. Coordinate in gradi decimali (WGS84). Punto di esempio.
+ordine: 10
+kind: settore
+code: "1"
+title: Parete di esempio
+subtitle: Via di Esempio, Falesia di Esempio
+lat: 42.5008
+lng: 12.9018
+sector: parete-esempio

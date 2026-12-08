@@ -1,0 +1,8 @@
+# Settore di esempio (inventato). Il nome del file (parete-esempio) è l'identificativo usato dalle vie.
+ordine: 10
+code: "1"
+name: Parete di esempio
+shortName: Parete di esempio
+exposure: Sud / Est
+approachTime: 5–15 min
+parkingName: Parcheggio di esempio (P1)

@@ -1,0 +1,1275 @@
+// Test dell'editor (/admin/) con un GitHub simulato: nessuna chiamata reale.
+// I passi sono in sequenza e condividono la stessa sessione del browser.
+import { test, expect, devices } from '@playwright/test';
+import YAML from 'yaml';
+import { readFileSync, readdirSync } from 'node:fs';
+import { createGitHubMock, useMockedServices, TEST_TOKEN } from './github-mock.js';
+import { routes, chapters, points, multipitch, routeWithPitches, cragWithRoutes, cragWithSectors, routeWithZone } from './content.js';
+import { cragSectorList } from '../../src/lib/crag-sectors.js';
+import { cragStats } from '../../src/lib/crag.js';
+import { validate, issueBody } from '../../worker/segnalazioni/worker.js';
+import { storageId } from '../../site-config.mjs';
+
+test.describe.configure({ mode: 'serial' });
+
+const PASSWORD = 'Falesia della Rocca 2026';
+const NEW_PASSWORD = 'Nuova password sicura 7';
+const mock = createGitHubMock();
+const { state } = mock;
+let context;
+let page;
+const errors = [];
+
+/** Clicca e aspetta che il GitHub simulato riceva un nuovo commit. */
+async function saveAndWait(locator) {
+  const before = state.count();
+  await locator.click();
+  await expect.poll(() => state.count(), { timeout: 30_000 }).toBeGreaterThan(before);
+}
+const yamlOf = path => YAML.parse(state.file(path) || '{}');
+/** Scheda del pannello a destra dell'editor degli schizzi (Tiri, Calate, Aspetto, Foto e parete). */
+const panel = name => page.getByRole('tablist', { name: 'Pannelli dello schizzo' }).getByRole('tab', { name: new RegExp(`^${name}`) }).click();
+
+test.beforeAll(async ({ browser }) => {
+  context = await browser.newContext({ viewport: { width: 1400, height: 950 } });
+  await useMockedServices(context, mock);
+  page = await context.newPage();
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('dialog', d => d.accept());
+});
+
+test.afterAll(async () => {
+  await context.close();
+});
+
+test('configurazione iniziale: password robusta e chiave cifrata', async () => {
+  await page.goto('admin/');
+  await expect(page.getByRole('heading', { name: "Configura l'accesso" })).toBeVisible();
+  await page.fill('input[autocomplete="off"]', TEST_TOKEN);
+  const pw = page.locator('input[autocomplete="new-password"]');
+  await pw.nth(0).fill('corta');
+  await pw.nth(1).fill('corta');
+  await page.click('button:has-text("Salva e entra")');
+  await expect(page.getByRole('alert')).toContainText('almeno 12 caratteri');
+  await pw.nth(0).fill(PASSWORD);
+  await pw.nth(1).fill(PASSWORD);
+  await page.click('button:has-text("Salva e entra")');
+  await expect(page.getByRole('heading', { name: 'Vie e falesie' })).toBeVisible({ timeout: 60_000 });
+  const access = JSON.parse(state.file('public/admin/accesso.json'));
+  expect(access.iterations).toBe(600000);
+  expect(JSON.stringify(access)).not.toContain(TEST_TOKEN);
+  await expect(page.locator('main a[href^="#/vie/"]:not([href="#/vie/nuova"])')).toHaveCount(routes.length);
+});
+
+test('login: password errata respinta, password giusta accettata', async () => {
+  await page.evaluate(() => sessionStorage.clear());
+  await page.reload();
+  await page.fill('input[type=password]', 'password sbagliata 1');
+  await page.click('button:has-text("Entra")');
+  await expect(page.getByText('Password errata')).toBeVisible();
+  await page.fill('input[type=password]', PASSWORD);
+  await page.click('button:has-text("Entra")');
+  await expect(page.getByRole('heading', { name: 'Vie e falesie' })).toBeVisible({ timeout: 60_000 });
+});
+
+test('modifica di una via con un nuovo tiro', async () => {
+  const r = routeWithPitches;
+  const path = `src/content/vie/${r.id}.yaml`;
+  await page.click(`a[href="#/vie/${r.id}"]`);
+  await expect(page.locator('h1')).toHaveText(r.data.name);
+  await page.locator('label:has-text("Descrizione breve") textarea').fill('Descrizione modificata dall\'editor.');
+  await page.click('button:has-text("Aggiungi tiro")');
+  const last = page.locator('section:has(h2:has-text("Tiri")) .rounded-2xl.border').last();
+  await last.locator('label:has-text("Grado") input').fill('V');
+  await last.locator('label:has-text("Descrizione") textarea').fill('Tiro di prova.');
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  const y = yamlOf(path);
+  expect(y.summary).toBe('Descrizione modificata dall\'editor.');
+  expect(y.pitches).toHaveLength(r.data.pitches.length + 1);
+  expect(y.pitchesCount).toBe(r.data.pitches.length + 1);
+  expect(state.file(path).startsWith('#')).toBe(true);
+  expect(state.messages().at(-1)).toBe(`Aggiornata scheda: ${r.data.name}`);
+  await expect(page.getByText('Sito aggiornato')).toBeVisible({ timeout: 20_000 });
+});
+
+test('anteprima della scheda prima di salvare', async () => {
+  await page.locator('label:has-text("Nome della via") input').fill('Nome in anteprima');
+  await page.click('button:has-text("Anteprima")');
+  const dialog = page.getByRole('dialog', { name: 'Nome in anteprima' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText('Anteprima — non ancora pubblicata')).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'Nome in anteprima' })).toBeVisible();
+  await expect(dialog.getByText('Tiro di prova.')).toBeHidden();
+  await dialog.getByRole('button', { name: 'Computer' }).click();
+  await dialog.getByRole('button', { name: 'Chiudi' }).click();
+  await expect(dialog).toBeHidden();
+  await page.locator('label:has-text("Nome della via") input').fill(routeWithPitches.data.name);
+});
+
+test('cronologia: confronto e ripristino di una versione precedente', async () => {
+  const r = routeWithPitches;
+  const path = `src/content/vie/${r.id}.yaml`;
+  await page.click('button:has-text("Mostra la cronologia")');
+  const items = page.locator('section:has(h2:has-text("Versioni precedenti")) li');
+  await expect(items).toHaveCount(2);
+  await expect(items.first()).toContainText('Versione pubblicata');
+  await items.nth(1).getByRole('button', { name: 'Cosa cambia' }).click();
+  await expect(items.nth(1)).toContainText('descrizione');
+  await expect(items.nth(1)).toContainText('tiri');
+  await items.nth(1).getByRole('button', { name: 'Ripristina nel modulo' }).click();
+  await expect(page.getByText('Controllala e premi')).toBeVisible();
+  await expect(page.locator('label:has-text("Descrizione breve") textarea')).toHaveValue(r.data.summary);
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  const y = yamlOf(path);
+  expect(y.summary).toBe(r.data.summary);
+  expect(y.pitches).toHaveLength(r.data.pitches.length);
+});
+
+test('pubblicazione sostituita da un salvataggio successivo: non risulta fallita', async () => {
+  await page.locator('label:has-text("Esposizione") input').fill('Sud-Ovest (verificata)');
+  state.cancelNextCommit = true;
+  const before = state.count();
+  await page.locator('button:has-text("Salva e pubblica")').first().click();
+  await expect.poll(() => state.count(), { timeout: 30_000 }).toBeGreaterThan(before);
+  // Un altro salvataggio arriva subito dopo e prende il posto della pubblicazione annullata
+  state.externalEdit('src/content/nota-test.txt', 'salvataggio successivo', 'Salvataggio successivo');
+  await expect(page.getByText('Sito aggiornato')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Pubblicazione fallita')).toBeHidden();
+  await page.reload();
+  await expect(page.locator('h1')).toHaveText(routeWithPitches.data.name, { timeout: 60_000 });
+});
+
+test('avviso sulle condizioni salvato nella scheda', async () => {
+  const r = routeWithPitches;
+  await page.click('button:has-text("Aggiungi avviso")');
+  const box = page.locator('section:has(h2:has-text("Avvisi sulle condizioni"))');
+  await box.locator('label:has-text("Testo dell\'avviso") textarea').fill('Sentiero di avvicinamento franato, seguire la variante.');
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  const y = yamlOf(`src/content/vie/${r.id}.yaml`);
+  // La scheda può avere già degli avvisi: conta quello aggiunto (l'ultimo)
+  expect(y.alerts).toHaveLength((r.data.alerts || []).length + 1);
+  expect(y.alerts.at(-1)).toMatchObject({ level: 'attenzione', text: 'Sentiero di avvicinamento franato, seguire la variante.' });
+  expect(y.alerts.at(-1).date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+});
+
+test('altre informazioni: difficoltà complessiva, bellezza, corda e data di verifica (solo se compilate)', async () => {
+  const r = routeWithPitches;
+  const path = `src/content/vie/${r.id}.yaml`;
+  const box = page.locator('section:has(h2:has-text("Difficoltà e dati tecnici"))');
+  await box.locator('label:has-text("Difficoltà complessiva") select').selectOption('AD+');
+  await box.locator('label:has-text("Scala della chiodatura") select').selectOption('R3');
+  await box.getByRole('radio', { name: '4 stelle' }).click();
+  await box.locator('label:has-text("Corda") input').fill('2 × 60 m');
+  await box.locator('label:has-text("Anno di apertura") input').fill('1981');
+  await box.locator('label:has-text("Informazioni verificate il") input').fill('2026-05-01');
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  let y = yamlOf(path);
+  expect(y).toMatchObject({ overallGrade: 'AD+', boltScale: 'R3', beauty: 4, rope: '2 × 60 m', firstAscentYear: 1981, checkedOn: '2026-05-01' });
+  expect(y.commitment).toBeUndefined();
+  expect(y.retreat).toBeUndefined();
+  // Toccando di nuovo la quarta stella il voto si toglie; la scala vuota non si scrive
+  await box.getByRole('radio', { name: '4 stelle' }).click();
+  await expect(box.getByText('Nessun voto: non compare nella scheda')).toBeVisible();
+  await box.locator('label:has-text("Scala della chiodatura") select').selectOption('');
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  y = yamlOf(path);
+  expect(y.beauty).toBeUndefined();
+  expect(y.boltScale).toBeUndefined();
+  expect(y.overallGrade).toBe('AD+');
+});
+
+test('bozza automatica: le modifiche non salvate si recuperano dopo la chiusura', async () => {
+  const r = routeWithPitches;
+  await page.locator('label:has-text("Materiale") input').fill('Bozza: 12 rinvii e cordini');
+  await page.waitForTimeout(900);
+  page.removeAllListeners('dialog');
+  page.on('dialog', d => d.accept());
+  await page.goto('about:blank');
+  await page.goto(`admin/#/vie/${r.id}`);
+  await expect(page.getByText("C'è una bozza non salvata")).toBeVisible({ timeout: 30_000 });
+  await page.click('button:has-text("Riprendi la bozza")');
+  await expect(page.locator('label:has-text("Materiale") input')).toHaveValue('Bozza: 12 rinvii e cordini');
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  expect(yamlOf(`src/content/vie/${r.id}.yaml`).gear).toBe('Bozza: 12 rinvii e cordini');
+  await page.reload();
+  await expect(page.locator('h1')).toHaveText(r.data.name, { timeout: 30_000 });
+  await expect(page.getByText("C'è una bozza non salvata")).toBeHidden();
+});
+
+test('chiave scaduta durante la sessione: si torna alla password, non alla prima configurazione', async () => {
+  await page.goto('admin/');
+  await page.evaluate(k => sessionStorage.setItem(k, 'github_pat_SCADUTO'), `${storageId}_admin_token`);
+  await page.reload();
+  await expect(page.locator('input[type=password]')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Entra' })).toBeVisible();
+  await page.fill('input[type=password]', PASSWORD);
+  await page.click('button:has-text("Entra")');
+  await expect(page.getByRole('heading', { name: 'Vie e falesie' })).toBeVisible({ timeout: 60_000 });
+});
+
+test('scadenza della chiave: avviso 30 giorni prima', async () => {
+  const soon = new Date(Date.now() + 10 * 24 * 3600 * 1000);
+  state.tokenExpiration = soon.toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
+  await page.goto('admin/#/guida');
+  await page.reload();
+  await expect(page.getByText('La chiave GitHub scade')).toBeVisible({ timeout: 30_000 });
+  state.tokenExpiration = null;
+});
+
+test('copertina: email per le segnalazioni e link donazioni validati', async () => {
+  await page.goto('admin/#/guida');
+  await page.locator('label:has-text("Link per le donazioni") input').fill('paypal.me/esempio');
+  const before = state.count();
+  await page.locator('button:has-text("Salva e pubblica")').first().click();
+  await expect(page.getByText('deve iniziare con https://')).toBeVisible();
+  expect(state.count()).toBe(before);
+  await page.locator('label:has-text("Link per le donazioni") input').fill('https://paypal.me/esempio');
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  expect(yamlOf('src/content/guida/info.yaml').donationUrl).toBe('https://paypal.me/esempio');
+});
+
+test('copertina: statistiche GoatCounter anche incollando l\'indirizzo intero', async () => {
+  await page.goto('admin/#/guida');
+  const field = page.locator('label:has-text("Codice GoatCounter") input');
+  await field.fill('https://Esempio-Guida.goatcounter.com/');
+  await expect(field).toHaveValue('esempio-guida');
+  await expect(page.locator('[data-goatcounter-preview]')).toContainText('esempio-guida.goatcounter.com');
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  expect(yamlOf('src/content/guida/info.yaml').goatcounter).toBe('esempio-guida');
+});
+
+test('personalizza la guida: nome dell\'app, colore, barra, sezioni e icona in un solo salvataggio', async () => {
+  await page.goto('admin/#/guida');
+  await expect(page.getByRole('heading', { name: 'Personalizza la guida' })).toBeVisible({ timeout: 30_000 });
+  // una sola voce nel menu: niente più «Impostazioni» né «Copertina e crediti»
+  const nav = page.getByRole('navigation', { name: "Sezioni dell'editor" }).first();
+  await expect(nav.getByRole('link', { name: 'Impostazioni' })).toHaveCount(0);
+  await expect(nav.getByRole('link', { name: 'Copertina e crediti' })).toHaveCount(0);
+  await page.locator('label:has-text("Nome dell\'app sul telefono") input').fill('Guida di Prova');
+  await expect(page.locator('[data-app-name-preview]')).toHaveText('Guida di Prova');
+  await page.getByRole('group', { name: 'Colore principale' }).getByRole('button', { name: 'Verde' }).click();
+  await page.getByRole('group', { name: 'Barra in alto' }).getByRole('button', { name: 'Chiara' }).click();
+  await page.locator('[data-section="climbs"]').uncheck();
+  // icona: un PNG quadrato di 256 px disegnato al momento
+  const png = await page.evaluate(() => {
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const g = c.getContext('2d'); g.fillStyle = '#0f766e'; g.fillRect(0, 0, 256, 256);
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('[data-icon-input]').setInputFiles({ name: 'icona.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await expect(page.locator('[data-icon-preview]')).toHaveAttribute('src', /^data:image\/png/);
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  const g = yamlOf('src/content/guida/info.yaml');
+  expect(g.appName).toBe('Guida di Prova');
+  expect(g.accent).toBe('verde');
+  expect(g.header).toBe('chiaro');
+  expect(g.sections.climbs).toBe(false);
+  expect(g.icon).toMatch(/^icona-[a-z0-9]+\.png$/);
+  expect(state.file(`src/content/guida/${g.icon}`)).not.toBeNull();
+  // #/impostazioni apre lo stesso pannello, alla parte «Accesso e sicurezza»
+  await page.goto('admin/#/impostazioni');
+  await expect(page.getByRole('heading', { name: '6 · Accesso e sicurezza' })).toBeInViewport();
+});
+
+test('validazione: senza nome non si salva', async () => {
+  await page.goto(`admin/#/vie/${routeWithPitches.id}`);
+  await expect(page.locator('h1')).toHaveText(routeWithPitches.data.name, { timeout: 30_000 });
+  await page.locator('label:has-text("Nome della via") input').fill('');
+  const before = state.count();
+  await page.locator('button:has-text("Salva e pubblica")').first().click();
+  await expect(page.getByText('Manca il nome della via').first()).toBeVisible();
+  expect(state.count()).toBe(before);
+  await page.locator('label:has-text("Nome della via") input').fill(routeWithPitches.data.name);
+});
+
+test('foto caricata dal dispositivo e salvata nello stesso commit', async () => {
+  const r = routeWithPitches;
+  await page.locator('section:has(h2:has-text("Foto")) button').first().click();
+  if (await page.getByRole('dialog', { name: 'Scegli una foto' }).isHidden()) {
+    await page.click('button:has-text("Cambia")');
+  }
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==', 'base64');
+  await page.setInputFiles('#photo-upload-input', { name: 'Parete Nord Test.png', mimeType: 'image/png', buffer: png });
+  await expect(page.getByText('(nuova, da salvare)')).toBeVisible();
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  const y = yamlOf(`src/content/vie/${r.id}.yaml`);
+  expect(y.photo.src).toBe('../../assets/foto/parete-nord-test.jpg');
+  const jpg = state.buffer('src/assets/foto/parete-nord-test.jpg');
+  expect(jpg && jpg[0] === 0xff && jpg[1] === 0xd8).toBe(true);
+});
+
+test('nuova via', async () => {
+  await page.goto('admin/#/vie/nuova');
+  await expect(page.locator('h1')).toHaveText('Nuova scheda');
+  await page.locator('label:has-text("Nome della via") input').fill('Spigolo di Prova E2E');
+  await page.locator('label:has-text("Grado max") input').fill('5c');
+  await page.locator('section:has(h2:has-text("Tiri")) label:has-text("Grado") input').first().fill('5c');
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  const y = yamlOf('src/content/vie/spigolo-di-prova-e2e.yaml');
+  expect(y.name).toBe('Spigolo di Prova E2E');
+  expect(y.type).toBe('multipitch');
+  await expect(page.getByText('/via/spigolo-di-prova-e2e/')).toBeVisible();
+});
+
+test('falesia: gradi calcolati dall\'elenco, senza grado massimo nel file', async () => {
+  const r = cragWithRoutes;
+  test.skip(!r, 'nessuna falesia con elenco vie');
+  const stats = cragStats(r.data.cragRoutes);
+  await page.goto(`admin/#/vie/${r.id}`);
+  await expect(page.locator('label:has-text("Grado max")')).toHaveCount(0);
+  await expect(page.locator('[data-grade-range]').first()).toContainText(stats.hardest.grade);
+  await expect(page.getByRole('heading', { name: 'Vie per grado' })).toBeVisible();
+  // Una nuova via più difficile allarga l'intervallo
+  await page.click('button:has-text("Aggiungi via")');
+  const last = page.locator('section:has(h2:has-text("Vie della falesia")) label:has-text("Nome") input').last();
+  await last.fill('Via di prova 9a');
+  await page.locator('section:has(h2:has-text("Vie della falesia")) label:has-text("Grado") input').last().fill('9a');
+  await expect(page.locator('[data-grade-range]').first()).toContainText('9a');
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  const y = yamlOf(`src/content/vie/${r.id}.yaml`);
+  expect(y.gradeMax).toBeUndefined();
+  expect(y.gradeObbl).toBeUndefined();
+  expect(y.cragRoutes.at(-1)).toMatchObject({ name: 'Via di prova 9a', grade: '9a' });
+});
+
+test('falesia: settori rinominati (anche nelle vie), posizione sulla mappa ed esposizione', async () => {
+  const r = cragWithSectors;
+  test.skip(!r, 'nessuna falesia con settori');
+  const sectors = cragSectorList(r.data).filter(s => !s.other);
+  const first = sectors[0];
+  await page.goto(`admin/#/vie/${r.id}`);
+  const section = page.locator('section:has(h2:has-text("Settori della falesia"))');
+  await expect(section.locator('h2')).toContainText(`(${sectors.length})`);
+  const cards = section.locator('[data-sector-editor]');
+  await expect(cards).toHaveCount(sectors.length);
+  const card = cards.first();
+  await expect(card).toContainText(`${first.routes.length} ${first.routes.length === 1 ? 'via' : 'vie'}: 1 ${first.routes[0].route.name}`);
+  // Nome cambiato: si conferma uscendo dal campo e cambia anche nelle vie
+  await card.getByLabel('Nome del settore').fill('Settore di prova');
+  await card.getByLabel('Nome del settore').press('Enter');
+  await expect(page.locator('#crag-sector-names option[value="Settore di prova"]')).toHaveCount(1);
+  // Un nome già usato non si accetta
+  if (sectors.length > 1) {
+    await cards.nth(1).getByLabel('Nome del settore').fill('settore di PROVA');
+    await cards.nth(1).getByLabel('Nome del settore').press('Enter');
+    await expect(cards.nth(1).getByLabel('Nome del settore')).toHaveValue(sectors[1].name);
+  }
+  await card.locator('label:has-text("Esposizione") input').fill('Nord');
+  await card.getByRole('button', { name: 'Segna sulla mappa' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Scegli il punto sulla mappa' });
+  await dialog.locator('.leaflet-container').click({ position: { x: 200, y: 160 } });
+  await dialog.getByRole('button', { name: 'Usa questo punto' }).click();
+  await expect(card).toContainText('Cambia sulla mappa');
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  const y = yamlOf(`src/content/vie/${r.id}.yaml`);
+  expect(y.cragSectors[0]).toMatchObject({ name: 'Settore di prova', exposure: 'Nord' });
+  expect(typeof y.cragSectors[0].gps.lat).toBe('number');
+  expect(y.cragSectors.map(s => s.name)).toEqual(['Settore di prova', ...sectors.slice(1).map(s => s.name)]);
+  expect(y.cragRoutes.filter(c => c.sectorTag === 'Settore di prova')).toHaveLength(first.routes.length);
+  expect(y.cragRoutes.some(c => c.sectorTag === first.name)).toBe(false);
+});
+
+test('falesia: vie disegnate e numerate sulla foto del settore', async () => {
+  const r = cragWithSectors;
+  test.skip(!r, 'nessuna falesia con settori');
+  await page.goto(`admin/#/vie/${r.id}`);
+  const section = page.locator('section:has(h2:has-text("Settori della falesia"))');
+  const card = section.locator('[data-sector-editor]').first();
+  // Foto del settore dalla libreria, poi il disegno
+  if (!(await card.locator('[data-topo-open]').count())) {
+    await card.locator('button:has-text("Scegli dalla libreria")').click();
+    await page.getByRole('dialog', { name: 'Scegli una foto' }).locator('button:has(img)').first().click();
+  }
+  await card.locator('[data-topo-open]').click();
+  const dialog = page.getByRole('dialog', { name: /^Vie sulla foto/ });
+  await expect(dialog).toBeVisible();
+  const draw = dialog.locator('[data-topo-draw]');
+  // Aspetta la foto: le proporzioni del disegno sono le sue
+  await expect.poll(() => dialog.locator('[data-topo-canvas] img').evaluate(i => i.complete && i.naturalWidth > 0)).toBe(true);
+  await page.waitForTimeout(200);
+  // Prima via: tre punti dal piede alla catena, poi uno tolto e rimesso
+  await dialog.locator('[data-topo-pick]').first().click();
+  const box = await draw.boundingBox();
+  await draw.click({ position: { x: box.width * 0.2, y: box.height * 0.9 } });
+  await draw.click({ position: { x: box.width * 0.25, y: box.height * 0.5 } });
+  await draw.click({ position: { x: box.width * 0.22, y: box.height * 0.1 } });
+  await expect(dialog.locator('[data-topo-point]')).toHaveCount(3);
+  await dialog.getByRole('button', { name: "Togli l'ultimo punto" }).click();
+  await expect(dialog.locator('[data-topo-point]')).toHaveCount(2);
+  // Un punto si sposta trascinandolo
+  const p1 = await dialog.locator('[data-topo-point="1"]').boundingBox();
+  await page.mouse.move(p1.x + p1.width / 2, p1.y + p1.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.15, { steps: 5 });
+  await page.mouse.up();
+  await expect(dialog.locator('[data-topo-point]')).toHaveCount(2);
+  await expect(dialog).toContainText('1 di');
+  // Seconda via
+  await dialog.getByRole('button', { name: 'Via successiva →' }).click();
+  await draw.click({ position: { x: box.width * 0.6, y: box.height * 0.95 } });
+  await draw.click({ position: { x: box.width * 0.62, y: box.height * 0.2 } });
+  await expect(dialog).toContainText('2 di');
+  await dialog.getByRole('button', { name: 'Fatto' }).click();
+  await expect(card).toContainText('2 di');
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  const y = yamlOf(`src/content/vie/${r.id}.yaml`);
+  const first = cragSectorList(y).filter(s => !s.other)[0];
+  const lines = first.routes.map(x => x.route.topo).filter(Boolean);
+  expect(lines).toHaveLength(2);
+  expect(lines[0]).toHaveLength(2);
+  // Il piede è in basso (y grande), la catena è stata spostata in alto a destra
+  expect(lines[0][0][1]).toBeGreaterThan(800);
+  expect(lines[0][1][0]).toBeGreaterThan(260);
+  expect(lines[0][1][1]).toBeLessThan(250);
+  expect(y.cragSectors[0].photo.src).toMatch(/assets\/foto\//);
+});
+
+test('avvicinamento: sentiero disegnato, attacco spostato, GPX importato e salvati', async () => {
+  const r = routeWithZone || routes.find(x => x.data.gps?.lat);
+  await page.goto(`admin/#/vie/${r.id}/avvicinamento`);
+  await expect(page.getByRole('heading', { name: /^Avvicinamento (e discesa )?sulla mappa$/ })).toBeVisible();
+  const map = page.locator('[data-approach-editor-map]');
+  await map.scrollIntoViewIfNeeded();
+  const box = await map.boundingBox();
+  // Tre punti del sentiero, aggiunti a quelli che la via ha già (dipende dai dati veri)
+  const had = r.data.approachTrack?.length || 0;
+  await page.getByRole('button', { name: /Disegna sentiero|Sentiero di accesso/ }).click();
+  for (const [fx, fy] of [[0.12, 0.88], [0.22, 0.8], [0.3, 0.9]]) await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
+  await expect(page.locator('[data-track-count]')).toHaveText(String(had + 3));
+  await expect(page.locator('[data-track-distance]')).not.toHaveText('—');
+  // Attacco nel punto esatto: si tocca un punto libero della mappa (sopra un segnaposto o
+  // una linea il tocco non sposta l'attacco; dove siano dipende dai dati della via)
+  await page.getByRole('button', { name: /Sposta attacco/ }).click();
+  const before = await page.locator('[data-attacco-coords]').textContent();
+  const freeSpot = async () => {
+    await page.waitForTimeout(400); // la mappa può ricentrarsi dopo ogni modifica
+    return page.evaluate(({ x, y, w, h }) => {
+      for (const [fx, fy] of [[0.72, 0.3], [0.55, 0.2], [0.85, 0.55], [0.6, 0.65], [0.4, 0.3], [0.9, 0.15], [0.7, 0.85]]) {
+        const px = x + w * fx, py = y + h * fy;
+        const el = document.elementFromPoint(px, py);
+        if (el && !el.closest('.leaflet-marker-icon, .leaflet-interactive, .leaflet-control, .leaflet-tooltip, .leaflet-popup, button')) return [px, py];
+      }
+      return [x + w * 0.72, y + h * 0.3];
+    }, { x: box.x, y: box.y, w: box.width, h: box.height });
+  };
+  await page.mouse.click(...await freeSpot());
+  await expect(page.locator('[data-attacco-coords]')).not.toHaveText(before);
+  await page.locator('label:has-text("Tempo") input').fill('15 min');
+  // Annulla l'ultimo passo e rifallo
+  await page.getByRole('button', { name: '↶ Annulla' }).click();
+  await expect(page.locator('[data-attacco-coords]')).toHaveText(before);
+  await page.mouse.click(...await freeSpot());
+  await expect(page.locator('[data-attacco-coords]')).not.toHaveText(before);
+  await expect(page.locator('[data-try-mapy]')).toHaveAttribute('href', /^https:\/\/mapy\.com\/fnc\/v1\/route\?/);
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  // Dopo il salvataggio: il sentiero esatto si apre in Mapy.cz dal file GPX pubblicato
+  await expect(page.locator('[data-try-mapy-track]')).toHaveAttribute('href', new RegExp(`^https://mapy\\.com/fnc/v1/gpx\\?url=https%3A%2F%2F.+gpx%2F${r.id}\\.gpx$`));
+  let y = yamlOf(`src/content/vie/${r.id}.yaml`);
+  expect(y.approachTrack).toHaveLength(had + 3);
+  expect(y.approachTime).toBe('15 min');
+  expect(y.gps.lat).not.toBe(r.data.gps.lat);
+  expect(y.parking).toBe(r.data.parking);
+
+  // Traccia GPX registrata: sostituisce il sentiero (semplificata)
+  const [la, ln] = [y.gps.lat, y.gps.lng];
+  const trkpts = Array.from({ length: 60 }, (_, i) => `<trkpt lat="${(la - 0.003 + i * 0.00005).toFixed(6)}" lon="${(ln - 0.002 + (i % 3) * 0.000002).toFixed(6)}"/>`).join('');
+  await page.setInputFiles('[data-gpx-input]', { name: 'registrata.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from(`<gpx><trk><trkseg>${trkpts}</trkseg></trk></gpx>`) });
+  await expect(page.locator('[data-track-count]')).not.toHaveText(String(had + 3));
+  const n = Number(await page.locator('[data-track-count]').textContent());
+  expect(n).toBeGreaterThan(0);
+  expect(n).toBeLessThan(60);
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  y = yamlOf(`src/content/vie/${r.id}.yaml`);
+  expect(y.approachTrack).toHaveLength(n);
+});
+
+test('discesa: sentiero di discesa disegnato e salvato (vie lunghe)', async () => {
+  // meglio una via senza discesa disegnata: i clic non cadono sui punti che ci sono già
+  const r = multipitch.find(x => x.data.gps?.lat && !(x.data.descentTrack || []).length) || multipitch.find(x => x.data.gps?.lat) || multipitch[0];
+  await page.goto(`admin/#/vie/${r.id}/avvicinamento`);
+  await expect(page.getByRole('heading', { name: 'Avvicinamento e discesa sulla mappa' })).toBeVisible();
+  const map = page.locator('[data-approach-editor-map]');
+  await map.scrollIntoViewIfNeeded();
+  const box = await map.boundingBox();
+  // la via può avere già un sentiero di discesa: si contano i punti aggiunti
+  const before = (r.data.descentTrack || []).length;
+  await page.getByRole('button', { name: /Sentiero di discesa/ }).click();
+  for (const [fx, fy] of [[0.6, 0.2], [0.68, 0.4], [0.62, 0.62], [0.5, 0.8]]) await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
+  await expect(page.locator('[data-descent-count]')).toHaveText(String(before + 4));
+  await expect(page.locator('[data-descent-distance]')).not.toHaveText('—');
+  // Il sentiero di accesso non cambia
+  const accessBefore = await page.locator('[data-track-count]').textContent();
+  // Un punto tolto
+  await page.getByRole('button', { name: '↶ Annulla' }).click();
+  await expect(page.locator('[data-descent-count]')).toHaveText(String(before + 3));
+  await expect(page.locator('[data-track-count]')).toHaveText(accessBefore);
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  const y = yamlOf(`src/content/vie/${r.id}.yaml`);
+  expect(y.descentTrack).toHaveLength(before + 3);
+  expect(state.messages().at(-1)).toMatch(/^Avvicinamento e discesa aggiornati/);
+  // Discesa da un GPX registrato
+  const [la, ln] = y.descentTrack[0];
+  const trkpts = Array.from({ length: 40 }, (_, i) => `<trkpt lat="${(la - i * 0.00006).toFixed(6)}" lon="${(ln + (i % 4) * 0.00004).toFixed(6)}"/>`).join('');
+  await page.setInputFiles('[data-gpx-input]', { name: 'discesa.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from(`<gpx><trk><trkseg>${trkpts}</trkseg></trk></gpx>`) });
+  await expect(page.locator('[data-descent-count]')).not.toHaveText(String(before + 3));
+  await expect(page.locator('[data-track-count]')).toHaveText(accessBefore);
+});
+
+test('schizzo: linee, sosta che crea il tiro, calata, simboli, foto spostata, aspetto', async () => {
+  const r = multipitch[0];
+  const pitches0 = r.data.pitches.length;
+  // Quello che c'è già nello schizzo (lo si può cambiare con l'editor): il test controlla solo le aggiunte
+  const before = r.data.sketchParts?.[0] || {};
+  const kinds0 = (before.lines || []).map(l => l.kind);
+  const calate0 = (before.stations || []).filter(s => s.kind === 'calata').length;
+  const marks0 = (before.marks || []).length;
+  const crux0 = (before.crux || []).length;
+  // Tiri che non hanno ancora la sosta sullo schizzo: le prime soste si collegano a quelli
+  const linked = new Set((r.data.sketchParts || []).flatMap(p => p.stations).filter(s => s.kind === 'sosta' && Number.isInteger(s.pitchIndex)).map(s => s.pitchIndex));
+  const free = r.data.pitches.filter((_, i) => !linked.has(i)).length;
+  await page.goto(`admin/#/vie/${r.id}/schizzo`);
+  await expect(page.getByRole('heading', { name: 'Schizzo della via' })).toBeVisible();
+  const area = page.locator('[data-sketch-area]');
+  let box;
+  const P = (x, y) => [box.x + (x / 240) * box.width, box.y + (y / 230) * box.height];
+  const tool = async name => {
+    await page.click(`[aria-label="Strumento"] button:has-text("${name}")`);
+    await area.scrollIntoViewIfNeeded();
+    box = await area.boundingBox();
+  };
+  const drag = async pts => {
+    await page.mouse.move(...P(...pts[0]));
+    await page.mouse.down();
+    for (const p of pts.slice(1)) await page.mouse.move(...P(...p), { steps: 6 });
+    await page.mouse.up();
+  };
+
+  // Linea della via (dall'alto verso il basso: si salva dal basso verso l'alto) e una variante
+  await tool('Linee');
+  await drag([[104, 25], [100, 60], [112, 95], [120, 130], [110, 165], [100, 215]]);
+  // C'era già una linea della via: si sceglie di sostituirla
+  if ((before.route || []).length >= 2) await page.getByRole('dialog', { name: "C'è già la linea della via" }).getByRole('button', { name: 'Sostituisci quella di prima' }).click();
+  await page.click('[aria-label="Tipo di linea"] button:has-text("Variante")');
+  await drag([[120, 130], [135, 110], [118, 70]]);
+  // Forma della parete disegnata lungo il tratto, come nella simbologia delle guide
+  await page.click('[aria-label="Forme della parete"] button:has-text("Colatoio")');
+  await drag([[190, 40], [192, 80], [188, 120]]);
+  await expect(page.locator('[data-sketch-canvas] [data-line="colatoio"]')).toHaveCount(1);
+  // Sosta: oltre l'ultimo tiro nasce un tiro nuovo nella relazione
+  await tool('Sosta + tiro');
+  for (let i = 0; i <= free; i++) await page.mouse.click(...P(60 + i * 12, 40 + i * 8));
+  await expect(page.locator('[data-pitch-card]')).toHaveCount(pitches0 + 1);
+  await page.locator(`[data-pitch-card="${pitches0}"] label:has-text("Grado") input`).fill('V+');
+  await page.locator(`[data-pitch-card="${pitches0}"] label:has-text("Lunghezza") input`).fill('25 m');
+  // Calata in doppia, simbolo, passo chiave
+  await tool('Calata');
+  await page.mouse.click(...P(200, 60));
+  await page.locator('[data-calata-card] label:has-text("Corda doppia") input').fill('30 m');
+  await tool('Simboli');
+  await page.click('[aria-label="Simbolo"] button[title^="CL clessidra"]');
+  await page.mouse.click(...P(90, 150));
+  // Chiodi normali contati: «P8»
+  await page.click(`[aria-label="Simbolo"] button[title="Chiodo normale d'alpinismo"]`);
+  await page.fill('[data-mark-count]', '8');
+  await page.mouse.click(...P(70, 180));
+  await expect(page.locator('[data-sketch-canvas] [data-mark="chiodo"] text')).toHaveText('8');
+  await tool('Passo chiave');
+  await page.fill('input[placeholder="es. V+"]', 'VI');
+  await page.mouse.click(...P(150, 150));
+  // Foto di sfondo, ingrandita e spostata (il disegno la segue)
+  await panel('Foto e parete');
+  await page.click('button:has-text("Usa una foto come sfondo"), button:has-text("Cambia foto")');
+  await page.getByRole('dialog', { name: 'Scegli una foto' }).locator('button:has(img)').first().click();
+  await tool('Sposta foto');
+  await page.click('button[aria-label="Ingrandisci la foto"]');
+  await page.click('button[aria-label="Ingrandisci la foto"]');
+  await drag([[120, 115], [140, 135]]);
+  // Aspetto: spessore 5, continuo, colori per difficoltà, scritte dei tiri
+  await panel('Aspetto');
+  await page.click('button[aria-label="Spessore 5"]');
+  await page.click('button:has-text("Continuo")');
+  await page.click('button[role="switch"]:has-text("Colora ogni tiro")');
+  await page.click('button[role="switch"]:has-text("Scrivi tiro")');
+  await page.click('[data-pitchbar-switch]');
+  await expect(page.locator('[data-sketch-canvas] [data-pitchbar]')).toHaveCount(1);
+  // Testo più grande e pallini delle soste più piccoli
+  await page.click('button[aria-label="Testo grande"]');
+  await page.click('button[aria-label="Pallini piccolo"]');
+  await expect(page.locator('[data-sketch-canvas] [data-seg-label] text').first()).toHaveAttribute('font-size', '9.6');
+  await expect(page.locator('[data-sketch-canvas] path[data-seg]').first()).toBeVisible();
+
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  const y = yamlOf(`src/content/vie/${r.id}.yaml`);
+  expect(y.route).toBeUndefined();
+  expect(y.svgPath).toBeUndefined();
+  expect(y.sketchPhoto).toBeUndefined();
+  const [part] = y.sketchParts;
+  expect(part.route.length).toBeGreaterThanOrEqual(3);
+  expect(part.route[0][1]).toBeGreaterThan(part.route.at(-1)[1]);
+  expect(part.lines.map(l => l.kind)).toEqual([...kinds0, 'variante', 'colatoio']);
+  expect(part.photo.zoom).toBeCloseTo(1.56, 2);
+  expect(Math.abs(part.photo.ox) + Math.abs(part.photo.oy)).toBeGreaterThan(0);
+  const calate = part.stations.filter(s => s.kind === 'calata');
+  expect(calate).toHaveLength(calate0 + 1);
+  expect(calate.at(-1)).toMatchObject({ rappel: '30 m' });
+  expect(part.marks || []).toHaveLength(marks0 + 2);
+  expect(part.marks.at(-2)).toMatchObject({ type: 'clessidra' });
+  expect(part.marks.at(-1)).toMatchObject({ type: 'chiodo', n: 8 });
+  expect(part.crux || []).toHaveLength(crux0 + 1);
+  expect(part.crux.at(-1)).toMatchObject({ grade: 'VI' });
+  expect(y.pitches.length).toBe(pitches0 + 1);
+  expect(y.pitchesCount).toBe(pitches0 + 1);
+  expect(y.pitches.at(-1)).toMatchObject({ num: `L${pitches0 + 1}`, grade: 'V+', length: '25 m' });
+  expect(part.stations.some(s => s.kind === 'sosta' && s.pitchIndex === pitches0)).toBe(true);
+  expect(y.sketchStyle).toMatchObject({ width: 5, dashed: false, color: '#f97316', byGrade: true, labels: true, pitchBar: true, textSize: 4, dotSize: 2 });
+  expect(state.messages().at(-1)).toMatch(/^Schizzo e tiri aggiornati/);
+});
+
+test('schizzo: foto intera nella cornice e spostata fino al bordo destro', async () => {
+  const r = multipitch[0];
+  await page.goto(`admin/#/vie/${r.id}/schizzo`);
+  await expect(page.getByRole('heading', { name: 'Schizzo della via' })).toBeVisible();
+  await panel('Foto e parete');
+  await page.click('button:has-text("Usa una foto come sfondo"), button:has-text("Cambia foto")');
+  await page.getByRole('dialog', { name: 'Scegli una foto' }).locator('button:has(img)').first().click();
+  await page.click('[aria-label="Strumento"] button:has-text("Sposta foto")');
+  const canvas = page.locator('[data-sketch-canvas]');
+  const img = canvas.locator('img').first();
+  await expect.poll(() => img.evaluate(i => i.complete && i.naturalWidth > 0)).toBe(true);
+  // Margine: 2 px o il 2,5 % (lo zoom si salva con due decimali, arrotondato per difetto: con una
+  // foto verticale lo zoom è circa 0,5 e un centesimo in meno vale quasi il 2 %)
+  const near = (a, b) => Math.abs(a - b) <= Math.max(2, Math.max(a, b) * 0.025);
+  // Foto e cornice misurate insieme (la pagina può scorrere tra un passo e l'altro)
+  const boxes = async () => { await canvas.scrollIntoViewIfNeeded(); return [await canvas.boundingBox(), await img.boundingBox()]; };
+  // «Foto intera»: tutta la foto dentro la cornice, che tocca su due lati
+  await page.click('button:has-text("Foto intera")');
+  await expect.poll(async () => {
+    const [a, b] = await boxes();
+    const inside = b.x >= a.x - 2 && b.y >= a.y - 2 && b.x + b.width <= a.x + a.width + 2 && b.y + b.height <= a.y + a.height + 2;
+    return inside && (near(b.width, a.width) || near(b.height, a.height));
+  }).toBe(true);
+  // «Riempi la cornice» e foto trascinata tutta a sinistra: si arriva al bordo destro della foto
+  await page.click('button:has-text("Riempi la cornice")');
+  const [a1, b1] = await boxes();
+  const wide = b1.width > a1.width + 4;
+  await page.mouse.move(a1.x + a1.width * 0.8, a1.y + a1.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a1.x + 2, a1.y + a1.height / 2, { steps: 8 });
+  await page.mouse.up();
+  const [a2, b2] = await boxes();
+  if (wide) expect(near(b2.x + b2.width, a2.x + a2.width)).toBe(true);
+  else expect(near(b2.width, a2.width)).toBe(true);
+  // Annulla riporta tutto com'era
+  for (let i = 0; i < 4; i++) await page.click('button:has-text("↶ Annulla")').catch(() => {});
+});
+
+test('schizzo: etichette spostate a mano o su un lato, misure più piccole, «Come si usa»', async () => {
+  const r = multipitch[0];
+  await page.goto(`admin/#/vie/${r.id}/schizzo`);
+  await expect(page.getByRole('heading', { name: 'Schizzo della via' })).toBeVisible();
+  // Guida dello strumento scelto: una riga sullo schizzo, i passi con «?»
+  const help = page.locator('[data-tool-help]');
+  await page.click('[aria-label="Strumento"] button:has-text("Linee")');
+  await expect(page.locator('[data-tool-hint]')).toContainText('Trascina');
+  await expect(help).toHaveCount(0);
+  await page.getByRole('button', { name: 'Come si usa' }).click();
+  await expect(help).toContainText('Come si usa «Linee»');
+  await expect(help).toContainText('dal basso verso l');
+  await page.click('[aria-label="Strumento"] button:has-text("Seleziona")');
+  await expect(help).toContainText('Come si usa «Seleziona»');
+  await page.getByRole('button', { name: "Chiudi l'aiuto" }).click();
+  await expect(help).toHaveCount(0);
+  // Etichetta di una sosta trascinata a mano
+  const canvas = page.locator('[data-sketch-canvas]');
+  await canvas.scrollIntoViewIfNeeded();
+  // Un'etichetta di sosta tutta dentro lo schizzo (quelle sul bordo sono tagliate)
+  const area = await canvas.boundingBox();
+  let key = null, b = null;
+  for (const h of await page.locator('[data-label-handle^="station-"]').all()) {
+    const bb = await h.boundingBox();
+    if (bb && bb.x > area.x + 4 && bb.y > area.y + 4 && bb.x + bb.width < area.x + area.width - 60 && bb.y + bb.height < area.y + area.height - 50) { key = await h.getAttribute('data-label-handle'); b = bb; break; }
+  }
+  expect(key).not.toBeNull();
+  const i = Number(key.split('-')[1]);
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2 + 40, b.y + b.height / 2 + 30, { steps: 6 });
+  await page.mouse.up();
+  const pos = page.locator('[data-label-pos]');
+  await expect(pos).toContainText('spostata a mano');
+  // Lato scelto con le frecce
+  await page.click('button[aria-label="Etichetta sopra"]');
+  await expect(page.locator('button[aria-label="Etichetta sopra"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(pos).toContainText('Lato scelto da te');
+  // Misure più piccole di quelle di prima
+  await panel('Aspetto');
+  await page.click('button[aria-label="Simboli minimo"]');
+  await page.click('button[aria-label="Testo piccolissimo"]');
+  await expect(page.locator('button[aria-label="Simboli minimo"]')).toHaveAttribute('aria-pressed', 'true');
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  const y = yamlOf(`src/content/vie/${r.id}.yaml`);
+  expect(y.sketchParts[0].stations[i].labelPos).toBe('n');
+  expect(y.sketchParts[0].stations[i].labelAt).toBeUndefined();
+  expect(y.sketchStyle.markSize).toBe(-1);
+  expect(y.sketchStyle.textSize).toBe(0);
+  // «Auto» rimette l'etichetta dove c'è posto
+  await page.locator(`[data-label-handle="${key}"]`).click();
+  await page.locator('[data-label-pos] button:has-text("Auto")').click();
+  await expect(page.locator('[data-label-pos] button:has-text("Auto")')).toHaveAttribute('aria-pressed', 'true');
+  await page.click('button:has-text("↶ Annulla")');
+});
+
+test('schizzo: disegno della parete dalla foto, gomma e ritorno alla foto', async () => {
+  const r = multipitch[0];
+  await page.goto(`admin/#/vie/${r.id}/schizzo`);
+  await expect(page.getByRole('heading', { name: 'Schizzo della via' })).toBeVisible();
+  // Serve una foto: se manca la si sceglie dalla libreria
+  await panel('Foto e parete');
+  if (await page.locator('button:has-text("Usa una foto come sfondo")').count()) {
+    await page.click('button:has-text("Usa una foto come sfondo")');
+    await page.getByRole('dialog', { name: 'Scegli una foto' }).locator('button:has(img)').first().click();
+  }
+  const canvas = page.locator('[data-sketch-canvas]');
+  // Gli strumenti della parete sono nella modalità «Parete»; senza disegno la gomma non serve
+  await page.getByRole('group', { name: 'Cosa disegni' }).getByRole('button', { name: 'Parete' }).click();
+  await expect(page.locator('[aria-label="Strumento"] button:has-text("Gomma")')).toBeDisabled();
+  const hadWall = (await page.locator('button:has-text("Rifai il disegno della parete")').count()) > 0;
+  await page.click('button:has-text("Disegna la parete dalla foto"), button:has-text("Rifai il disegno della parete")');
+  const dialog = page.locator('[data-wall-dialog]');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('[data-wall-preview="ready"]')).toBeVisible({ timeout: 30_000 });
+  await dialog.getByRole('button', { name: 'Molto' }).click();
+  await expect(dialog.locator('[data-wall-preview="ready"]')).toBeVisible({ timeout: 30_000 });
+  await dialog.getByRole('button', { name: 'Scuro' }).click();
+  await dialog.getByRole('button', { name: 'Usa questo disegno' }).click();
+  if (hadWall) await page.getByRole('dialog', { name: 'Sostituire il disegno della parete?' }).getByRole('button', { name: 'Sostituisci il disegno' }).click();
+  await expect(dialog).toBeHidden();
+  // Lo schizzo mostra il disegno al posto della foto
+  await expect(canvas.locator('g.sketch-wall')).toHaveCount(1);
+  await expect(canvas.locator('img')).toHaveCount(0);
+  // Foto sotto per ricalcare (solo nell'editor)
+  await page.locator('[data-photo-under] input[type="checkbox"]').check();
+  await expect(canvas.locator('img')).toHaveCount(1);
+  await expect(canvas.locator('g.sketch-wall')).toHaveAttribute('opacity', '0.7');
+  await page.locator('[data-photo-under] input[type="checkbox"]').uncheck();
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  let y = yamlOf(`src/content/vie/${r.id}.yaml`);
+  const w0 = y.sketchParts[0].wall;
+  expect(w0.style).toBe('scuro');
+  expect(w0.detail).toBe(3);
+  expect(w0.zones.length).toBeGreaterThan(0);
+  const before = w0.zones.length + w0.lines.length;
+  // Gomma: si tocca lo schizzo finché qualcosa sparisce
+  await page.click('[aria-label="Strumento"] button:has-text("Gomma")');
+  await canvas.scrollIntoViewIfNeeded();
+  const box = await canvas.boundingBox();
+  const status = page.locator('p[role="status"]').first();
+  let erased = false;
+  for (const fy of [0.5, 0.35, 0.65, 0.25, 0.8]) {
+    for (const fx of [0.5, 0.3, 0.7, 0.4, 0.6]) {
+      await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
+      if (/tolta/.test(await status.textContent())) { erased = true; break; }
+    }
+    if (erased) break;
+  }
+  expect(erased).toBe(true);
+  // Nella guida: foto e disegno insieme, appena fatto il disegno su una foto
+  if (!hadWall) expect(w0.show).toBe('entrambi');
+  const guide = page.locator('[data-guide-view]');
+  // «Qui stai vedendo: Foto»: solo nell'editor, la guida non cambia
+  await guide.getByRole('group', { name: 'Stai vedendo' }).getByRole('button', { name: /Foto/ }).click();
+  await expect(canvas.locator('g.sketch-wall')).toHaveCount(0);
+  await expect(canvas.locator('img')).toHaveCount(1);
+  await expect(page.locator('[aria-label="Strumento"] button:has-text("Gomma")')).toBeDisabled();
+  // «Solo la foto»: il disegno resta salvato ma nella guida non si vede
+  await guide.getByRole('radio', { name: /Solo la foto/ }).check();
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  y = yamlOf(`src/content/vie/${r.id}.yaml`);
+  const w1 = y.sketchParts[0].wall;
+  expect(w1.off).toBe(true);
+  expect(w1.show).toBeUndefined();
+  expect(w1.zones.length + w1.lines.length).toBeLessThan(before);
+  // «Foto e disegno», aperta sul disegno
+  await guide.getByRole('radio', { name: /Foto e disegno/ }).check();
+  await guide.getByRole('group', { name: 'La scheda si apre con' }).getByRole('button', { name: 'Disegno' }).click();
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  const w2 = yamlOf(`src/content/vie/${r.id}.yaml`).sketchParts[0].wall;
+  expect(w2).toMatchObject({ show: 'entrambi', start: 'disegno' });
+  expect(w2.off).toBeUndefined();
+  // Modalità Parete con la foto in vista: «Vedi il disegno» la riporta sul disegno
+  await page.getByRole('group', { name: 'Cosa disegni' }).getByRole('button', { name: 'Via' }).click();
+  await guide.getByRole('group', { name: 'Stai vedendo' }).getByRole('button', { name: /Foto/ }).click();
+  await page.getByRole('group', { name: 'Cosa disegni' }).getByRole('button', { name: 'Parete' }).click();
+  await expect(canvas.locator('g.sketch-wall')).toHaveCount(1);
+  await page.click('button:has-text("↶ Annulla")');
+  await page.getByRole('group', { name: 'Cosa disegni' }).getByRole('button', { name: 'Via' }).click();
+});
+
+test('schizzo: eliminare una sosta chiede del tiro, Annulla ripristina, parti', async () => {
+  const r = routeWithPitches;
+  const before = yamlOf(`src/content/vie/${r.id}.yaml`).pitches.length;
+  await page.goto(`admin/#/vie/${r.id}/schizzo`);
+  await expect(page.getByRole('heading', { name: 'Schizzo della via' })).toBeVisible();
+  await page.click('[aria-label="Strumento"] button:has-text("Seleziona")');
+  await panel('Tiri');   // il pannello ricorda l'ultima scheda aperta
+  const cards = page.locator('[data-pitch-card]');
+  await expect(cards.first()).toBeVisible();   // count() non aspetta che l'elenco dei tiri compaia
+  const n = await cards.count();
+  const linked = page.locator('[data-station-handle]');
+  // Una sosta collegata a un tiro: Canc → "Sosta e tiro"
+  const sostaIdx = (await page.evaluate(() => [...document.querySelectorAll('[data-station-handle]')].map(b => b.getAttribute('aria-label')))).findIndex(l => /Seleziona S\d/.test(l));
+  test.skip(sostaIdx === -1, 'nessuna sosta collegata');
+  await linked.nth(sostaIdx).click();
+  await page.keyboard.press('Delete');
+  await page.getByRole('alertdialog').getByRole('button', { name: /Sosta e tiro/ }).click();
+  await expect(cards).toHaveCount(n - 1);
+  await page.click('button:has-text("↶ Annulla")');
+  await expect(cards).toHaveCount(n);
+  // Aggancio della linea alle soste e punti aggiunti/tolti senza ridisegnare
+  const route0 = yamlOf(`src/content/vie/${r.id}.yaml`).sketchParts[0].route || [];
+  if (route0.length >= 2) {
+    const check = page.locator('[data-glue-check]');
+    if ((await check.getAttribute('data-glue-check')) === 'todo') await page.click('button:has-text("Aggancia la linea alle soste")');
+    await expect(check).toHaveAttribute('data-glue-check', 'ok');
+    // Selezione della linea toccandone il tratto più lungo
+    let k = 0;
+    route0.forEach((q, i) => { if (i && Math.hypot(q[0] - route0[i - 1][0], q[1] - route0[i - 1][1]) > Math.hypot(route0[k + 1][0] - route0[k][0], route0[k + 1][1] - route0[k][1])) k = i - 1; });
+    const area = page.locator('[data-sketch-area]');
+    await area.scrollIntoViewIfNeeded();
+    const box = await area.boundingBox();
+    const P = (x, y) => [box.x + (x / 240) * box.width, box.y + (y / 230) * box.height];
+    await page.mouse.click(...P((route0[k][0] + route0[k + 1][0]) / 2 + 0.5, (route0[k][1] + route0[k + 1][1]) / 2));
+    const vertices = page.locator('[data-vertex]');
+    const v0 = await vertices.count();
+    expect(v0).toBeGreaterThanOrEqual(2);
+    // Cerchietto trascinato: nasce un punto
+    const mid = await page.locator('[data-midpoint]').first().boundingBox();
+    await page.mouse.move(mid.x + mid.width / 2, mid.y + mid.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(mid.x + mid.width / 2 + 25, mid.y + mid.height / 2, { steps: 5 });
+    await page.mouse.up();
+    await expect(vertices).toHaveCount(v0 + 1);
+    // Punto tolto: la linea resta selezionata
+    await page.click('button:has-text("Elimina punto")');
+    await expect(vertices).toHaveCount(v0);
+    // Sosta agganciata trascinata: la linea la segue e resta agganciata
+    const sosta = page.locator('[data-station-handle]').nth(sostaIdx);
+    const sb = await sosta.boundingBox();
+    await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(sb.x + sb.width / 2 - 30, sb.y + sb.height / 2 + 10, { steps: 6 });
+    await page.mouse.up();
+    await expect(check).toHaveAttribute('data-glue-check', 'ok');
+    // Simboli più piccoli
+    await panel('Aspetto');
+    await page.click('button[aria-label="Simboli piccolo"]');
+  }
+  // Seconda parte con la stessa foto e lo stesso disegno, con un nome
+  await page.click('button:has-text("Aggiungi parte")');
+  await page.click('button:has-text("Stessa foto")');
+  await expect(page.getByRole('tablist', { name: 'Parti dello schizzo' }).getByRole('tab')).toHaveCount(2);
+  await page.fill('input[placeholder="Parte 2"]', 'Parte alta');
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  const y = yamlOf(`src/content/vie/${r.id}.yaml`);
+  expect(y.sketchParts.length).toBe(2);
+  expect(y.sketchParts[1].label).toBe('Parte alta');
+  expect(y.pitches.length).toBe(before);
+  if (route0.length >= 2) {
+    // Ogni sosta e l'attacco sono punti della linea della via
+    const [p0] = y.sketchParts;
+    for (const st of p0.stations.filter(q => q.kind !== 'calata')) expect(p0.route.some(q => Math.hypot(q[0] - st.x, q[1] - st.y) < 0.6), JSON.stringify(st)).toBe(true);
+    expect(y.sketchStyle.markSize).toBe(2);
+  }
+});
+
+test('schizzo: Ripeti e ultime modifiche, zoom della vista, tiro collegato, lettere da tastiera', async () => {
+  const r = multipitch.filter(m => m !== multipitch[0] && m !== routeWithPitches)
+    .find(m => (m.data.sketchParts?.[0]?.route || []).length >= 2 && (m.data.sketchParts[0].stations || []).some(s => s.kind === 'sosta' && Number.isInteger(s.pitchIndex)));
+  test.skip(!r, 'nessuna via con linea e soste collegate');
+  await page.goto(`admin/#/vie/${r.id}/schizzo`);
+  await expect(page.getByRole('heading', { name: 'Schizzo della via' })).toBeVisible();
+  // Annulla, Ripeti e l'elenco delle ultime modifiche
+  await panel('Aspetto');
+  const w2 = page.locator('button[aria-label="Spessore 2"]');
+  const w4 = page.locator('button[aria-label="Spessore 4"]');
+  await w2.click();
+  await w4.click();
+  await page.click('button:has-text("↶ Annulla")');
+  await expect(w2).toHaveAttribute('aria-pressed', 'true');
+  await page.click('button:has-text("↷ Ripeti")');
+  await expect(w4).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Ultime modifiche' }).click();
+  const menu = page.getByRole('menu', { name: 'Ultime modifiche' });
+  await expect(menu.getByRole('menuitem')).toHaveCount(2);
+  await expect(menu.getByRole('menuitem').first()).toContainText('sei qui');
+  await menu.getByRole('menuitem').nth(1).click();
+  await expect(menu).toBeHidden();
+  await expect(w2).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Control+Shift+Z');
+  await expect(w4).toHaveAttribute('aria-pressed', 'true');
+  // Zoom della vista: pulsanti, mappa dello schizzo, rotellina e «Adatta»
+  const level = page.locator('[data-zoom-level]');
+  await page.getByRole('button', { name: 'Ingrandisci lo schizzo' }).click();
+  await page.getByRole('button', { name: 'Ingrandisci lo schizzo' }).click();
+  await expect(level).toHaveText('156%');
+  await expect(page.locator('[data-minimap]')).toBeVisible();
+  await page.getByRole('button', { name: 'Adatta' }).click();
+  await expect(level).toHaveText('100%');
+  await expect(page.locator('[data-minimap]')).toHaveCount(0);
+  const canvas = page.locator('[data-sketch-canvas]');
+  await canvas.scrollIntoViewIfNeeded();
+  const cb = await canvas.boundingBox();
+  await page.mouse.move(cb.x + cb.width * 0.3, cb.y + cb.height * 0.6);
+  await page.mouse.wheel(0, -400);
+  await expect.poll(async () => parseInt(await level.textContent(), 10)).toBeGreaterThan(100);
+  // Con lo zoom una sosta si seleziona e si sposta lo stesso: il tiro si apre e si cambia al volo
+  await page.getByRole('heading', { name: 'Schizzo della via' }).click();
+  await page.keyboard.press('0');
+  await expect(level).toHaveText('100%');
+  await page.keyboard.press('+');
+  await expect(level).toHaveText('125%');
+  const sostaIdx = (await page.evaluate(() => [...document.querySelectorAll('[data-station-handle]')].map(b => b.getAttribute('aria-label')))).findIndex(l => /Seleziona S\d/.test(l));
+  expect(sostaIdx).toBeGreaterThanOrEqual(0);
+  await page.locator('[data-station-handle]').nth(sostaIdx).click();
+  const quick = page.locator('[data-quick-pitch]');
+  await expect(quick).toBeVisible();
+  await expect(page.locator('[data-panel-tab="tiri"]')).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => page.locator('path[data-lit-pitch]').count()).toBeGreaterThan(0);
+  const pitchIdx = Number(await page.locator('path[data-lit-pitch]').first().getAttribute('data-lit-pitch'));
+  await quick.locator('label:has-text("Grado") input').fill('6b+');
+  await quick.locator('label:has-text("Grado") input').blur();
+  await expect(page.locator(`[data-pitch-card="${pitchIdx}"]`)).toContainText('6b+');
+  // Lettere da tastiera per gli strumenti
+  await page.getByRole('heading', { name: 'Schizzo della via' }).click();
+  await page.keyboard.press('l');
+  await expect(page.locator('[aria-label="Strumento"] button:has-text("Linee")')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('s');
+  await expect(page.locator('[aria-label="Strumento"] button:has-text("Seleziona")')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('0');
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  const y = yamlOf(`src/content/vie/${r.id}.yaml`);
+  expect(y.pitches[pitchIdx].grade).toBe('6b+');
+  expect(y.sketchStyle.width).toBe(4);
+});
+
+test('schizzo: modalità Parete con zona, contorno corretto, albero, ghiaione e scritta', async () => {
+  const r = multipitch.find(m => !m.data.sketchParts?.[0]?.photo);
+  test.skip(!r, 'nessuna via lunga senza foto');
+  await page.goto(`admin/#/vie/${r.id}/schizzo`);
+  await expect(page.getByRole('heading', { name: 'Schizzo della via' })).toBeVisible();
+  await page.getByRole('group', { name: 'Cosa disegni' }).getByRole('button', { name: 'Parete' }).click();
+  await expect(page.locator('[data-panel-tab="parete"]')).toHaveAttribute('aria-selected', 'true');
+  const tools = page.getByRole('group', { name: 'Strumento' });
+  const area = page.locator('[data-sketch-area]');
+  const status = page.locator('p[role="status"]').first();
+  let box;
+  const P = (x, y) => [box.x + (x / 240) * box.width, box.y + (y / 230) * box.height];
+  const tool = async name => {
+    await tools.getByRole('button', { name, exact: true }).click();
+    await area.scrollIntoViewIfNeeded();
+    box = await area.boundingBox();
+  };
+  const drag = async pts => {
+    await page.mouse.move(...P(...pts[0]));
+    await page.mouse.down();
+    for (const q of pts.slice(1)) await page.mouse.move(...P(...q), { steps: 5 });
+    await page.mouse.up();
+  };
+  // Zona di roccia scura disegnata a mano libera, poi diventa ghiaione
+  await tool('Zona');
+  await page.getByRole('group', { name: 'Tipo di zona', exact: true }).getByRole('button', { name: 'Roccia scura' }).click();
+  await drag([[40, 150], [90, 140], [100, 190], [60, 205], [35, 185], [40, 152]]);
+  await expect(status).toContainText('Zona aggiunta');
+  await page.getByRole('group', { name: 'Cambia il tipo di zona' }).getByRole('button', { name: 'Ghiaione' }).click();
+  // Contorno corretto: con «Seleziona» un cerchietto trascinato aggiunge un punto
+  await tool('Seleziona');
+  const vertices = page.locator('[data-wall-vertex]');
+  const v0 = await vertices.count();
+  expect(v0).toBeGreaterThanOrEqual(3);
+  const mid = await page.locator('[data-wall-midpoint]').first().boundingBox();
+  await page.mouse.move(mid.x + mid.width / 2, mid.y + mid.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(mid.x + mid.width / 2 - 15, mid.y + mid.height / 2 + 12, { steps: 5 });
+  await page.mouse.up();
+  await expect(vertices).toHaveCount(v0 + 1);
+  // Albero e scritta
+  await tool('Albero');
+  await page.mouse.click(...P(180, 200));
+  await expect(status).toContainText('Albero aggiunto');
+  await tool('Scritta');
+  await page.getByLabel('Testo della scritta').fill('LA ROCCA');
+  await page.mouse.click(...P(170, 40));
+  await expect(status).toContainText('LA ROCCA');
+  await expect(page.locator('[data-sketch-canvas] text[data-wall-label]')).toHaveText('LA ROCCA');
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  const w = yamlOf(`src/content/vie/${r.id}.yaml`).sketchParts[0].wall;
+  const scree = w.zones.find(z => z.kind === 'scree');
+  expect(scree).toBeTruthy();
+  expect(scree.pts.trim().split(/\s+/).length).toBe(v0 + 1);
+  expect(w.zones.some(z => z.kind === 'veg')).toBe(true);
+  expect(w.labels).toEqual([expect.objectContaining({ text: 'LA ROCCA' })]);
+  // Gomma sulla scritta, poi «Annulla» la rimette
+  await tool('Gomma');
+  await page.mouse.click(...P(170, 40));
+  await expect(status).toContainText('Scritta tolta');
+  await page.click('button:has-text("↶ Annulla")');
+  await expect(page.locator('[data-sketch-canvas] text[data-wall-label]')).toHaveCount(1);
+  await page.getByRole('group', { name: 'Cosa disegni' }).getByRole('button', { name: 'Via' }).click();
+});
+
+test('mappa: spostamento di un pin e nuovo punto in un solo commit', async () => {
+  const p = points.find(x => x.data.kind === 'parcheggio') || points[0];
+  await page.goto('admin/#/mappa');
+  await expect(page.getByRole('heading', { name: 'Punti della mappa' })).toBeVisible();
+  await page.locator('nav[aria-label="Elenco dei punti"] button', { hasText: p.data.title.slice(0, 20) }).click();
+  // La mappa scorre verso il punto scelto: si aspetta che sia ferma, poi si tocca un punto
+  // libero (non sopra un altro segnaposto, che verrebbe selezionato invece di spostare il pin)
+  await page.waitForTimeout(600);
+  const map = await page.locator('.leaflet-container').boundingBox();
+  const spot = await page.evaluate(({ x, y, w, h }) => {
+    for (const [fx, fy] of [[0.3, 0.4], [0.7, 0.3], [0.25, 0.75], [0.75, 0.7], [0.5, 0.2], [0.15, 0.2], [0.85, 0.85]]) {
+      const px = x + w * fx, py = y + h * fy;
+      const el = document.elementFromPoint(px, py);
+      if (el && !el.closest('.leaflet-marker-icon, .leaflet-control, .leaflet-popup, button')) return [px, py];
+    }
+    return [x + w * 0.3, y + h * 0.4];
+  }, { x: map.x, y: map.y, w: map.width, h: map.height });
+  await page.mouse.click(...spot);
+  await expect(page.getByText('Spostato da')).toBeVisible();
+  await page.click('button:has-text("Nuovo punto")');
+  await page.locator('aside label:has-text("Titolo") input').fill('Parcheggio di prova');
+  await saveAndWait(page.locator('button:has-text("Salva 2 modifiche")'));
+  const moved = yamlOf(`src/content/punti/${p.id}.yaml`);
+  expect(moved.lat !== p.data.lat || moved.lng !== p.data.lng).toBe(true);
+  expect(state.messages().at(-1)).toMatch(/^Mappa: aggiornati 2 punti/);
+});
+
+test('mappa: parcheggio usato da una via non si elimina; coordinate scritte a mano', async () => {
+  const used = points.find(p => p.data.kind === 'parcheggio' && routes.some(r => r.data.parking === p.id));
+  test.skip(!used, 'nessun parcheggio collegato a una via');
+  await page.goto('admin/#/mappa');
+  await page.locator('nav[aria-label="Elenco dei punti"] button', { hasText: used.data.title.slice(0, 20) }).click();
+  await expect(page.locator('[data-parking-in-use]')).toContainText('Lo usano come parcheggio');
+  await expect(page.getByRole('button', { name: 'Elimina questo punto' })).toBeDisabled();
+  // Non diventa un settore (l'avviso si chiude da solo nei test)
+  await page.getByRole('group', { name: 'Tipo di punto' }).getByRole('button', { name: 'Settore' }).click();
+  await expect(page.getByRole('group', { name: 'Tipo di punto' }).getByRole('button', { name: 'Parcheggio' })).toHaveAttribute('aria-pressed', 'true');
+  // Latitudine scritta tasto per tasto: il punto e lo zero non spariscono
+  const lat = page.locator('aside label:has-text("Latitudine") input');
+  await lat.fill('');
+  await lat.pressSequentially('42.6050');
+  await expect(lat).toHaveValue('42.6050');
+  await lat.fill('');
+  await lat.pressSequentially('42,61');
+  await expect(lat).toHaveValue('42,61');
+  await expect(page.getByText('Spostato da')).toBeVisible();
+  await page.goto('admin/#/vie'); // le modifiche si lasciano (conferma accettata)
+});
+
+test('capitolo: testo, anteprima Markdown e salvataggio', async () => {
+  const ch = chapters[0];
+  await page.goto(`admin/#/capitoli/${ch.id}`);
+  const body = page.locator('label:has-text("Contenuto") textarea');
+  await body.fill((await body.inputValue()) + '\n\nNuovo paragrafo con **grassetto**.');
+  await page.click('button:has-text("Anteprima")');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('strong', { hasText: 'grassetto' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Chiudi' }).click();
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  expect(state.file(`src/content/capitoli/${ch.id}.md`)).toContain('Nuovo paragrafo con **grassetto**.');
+});
+
+test('conflitto: una modifica fatta altrove non viene sovrascritta', async () => {
+  const r = routes[routes.length - 1];
+  const path = `src/content/vie/${r.id}.yaml`;
+  await page.goto(`admin/#/vie/${r.id}`);
+  await expect(page.locator('h1')).toHaveText(r.data.name);
+  state.externalEdit(path, state.file(path) + '\n# modificato su GitHub\n');
+  await page.getByRole('region', { name: 'Difficoltà e dati tecnici' }).getByLabel('Esposizione').fill('Esposizione di prova');
+  await page.locator('button:has-text("Salva e pubblica")').first().click();
+  await expect(page.getByText("modificato da un'altra parte")).toBeVisible();
+  expect(state.file(path)).toContain('# modificato su GitHub');
+  expect(state.file(path)).not.toContain('Esposizione di prova');
+});
+
+test('settori: nuovo settore, eliminazione solo se non usato', async () => {
+  await page.goto('admin/#/settori');
+  await expect(page.getByRole('heading', { name: 'Settori', exact: true })).toBeVisible();
+  // un settore con vie collegate non si può eliminare
+  await expect(page.locator('section').filter({ hasText: 'schede ·' }).first().getByRole('button', { name: 'Elimina settore' })).toBeDisabled();
+  await page.click('button:has-text("Nuovo settore")');
+  const card = page.locator('section:has(h2:has-text("Nuovo settore"))');
+  await card.locator('label:has-text("Nome breve") input').fill('Rocca di Prova');
+  await card.locator('label:has-text("Nome completo") input').fill('Rocca di Prova (900 m)');
+  await card.locator('label:has-text("Esposizione") input').fill('Sud');
+  await card.locator('label:has-text("Avvicinamento") input').fill('10 min');
+  await card.locator('label:has-text("Parcheggio") input').fill('Piazzale di prova');
+  await saveAndWait(card.getByRole('button', { name: 'Crea settore' }));
+  const y = yamlOf('src/content/settori/rocca-di-prova.yaml');
+  expect(y.shortName).toBe('Rocca di Prova');
+  expect(state.file('src/content/settori/rocca-di-prova.yaml')).toMatch(/^# Settore/);
+  // il nuovo settore compare nel menu delle schede
+  await page.goto(`admin/#/vie/${routes[0].id}`);
+  await expect(page.locator('label:has-text("Settore") select option', { hasText: 'Rocca di Prova' })).toHaveCount(1);
+  // ed essendo vuoto si può eliminare
+  await page.goto('admin/#/settori');
+  const created = page.locator('section').filter({ has: page.locator('h2', { hasText: 'Rocca di Prova' }) });
+  await saveAndWait(created.getByRole('button', { name: 'Elimina settore' }));
+  expect(state.file('src/content/settori/rocca-di-prova.yaml')).toBeNull();
+});
+
+test('cambio password e nuovo accesso', async () => {
+  await page.goto('admin/#/impostazioni');
+  const oldBlob = await page.evaluate(k => localStorage.getItem(k), `${storageId}_admin_access`);
+  await page.locator('input[autocomplete="current-password"]').fill(PASSWORD);
+  await page.locator('input[autocomplete="new-password"]').nth(0).fill(NEW_PASSWORD);
+  await page.locator('input[autocomplete="new-password"]').nth(1).fill(NEW_PASSWORD);
+  await page.click('button:has-text("Cambia password")');
+  await expect(page.getByText('Password cambiata')).toBeVisible();
+  await page.click('button:has-text("Esci dall\'editor")');
+  await page.fill('input[type=password]', NEW_PASSWORD);
+  await page.click('button:has-text("Entra")');
+  await expect(page.getByRole('heading', { name: 'Personalizza la guida' })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('heading', { name: '6 · Accesso e sicurezza' })).toBeVisible();
+  // Ricaricando prima che la pubblicazione arrivi il sito serve ancora il file vecchio:
+  // vale la copia nuova del dispositivo, e la nuova password funziona
+  await context.route('**/admin/accesso.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: oldBlob }));
+  await page.evaluate(() => sessionStorage.clear());
+  await page.reload();
+  await page.fill('input[type=password]', NEW_PASSWORD);
+  await page.click('button:has-text("Entra")');
+  await expect(page.getByRole('heading', { name: 'Personalizza la guida' })).toBeVisible({ timeout: 60_000 });
+  await context.route('**/admin/accesso.json', r => r.fulfill({ status: 404, body: '' }));
+});
+
+test('smartphone: editor senza scorrimento orizzontale', async ({ browser }) => {
+  const { defaultBrowserType, ...iphone } = devices['iPhone 13'];
+  const m = await browser.newContext({ ...iphone });
+  await useMockedServices(m, mock);
+  const mp = await m.newPage();
+  mp.on('pageerror', e => errors.push(e.message));
+  await mp.goto('admin/');
+  await mp.evaluate(([k, a]) => localStorage.setItem(k, a), [`${storageId}_admin_access`, state.file('public/admin/accesso.json')]);
+  await mp.reload();
+  await mp.fill('input[type=password]', NEW_PASSWORD);
+  await mp.click('button:has-text("Entra")');
+  await expect(mp.getByRole('heading', { name: 'Vie e falesie' })).toBeVisible({ timeout: 60_000 });
+  for (const hash of [`#/vie/${routes[0].id}`, '#/mappa', `#/vie/${multipitch[0].id}/schizzo`]) {
+    await mp.goto(`admin/${hash}`);
+    await mp.waitForTimeout(400);
+    expect(await mp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), hash).toBe(true);
+  }
+  await m.close();
+});
+
+test('foto: pulizia delle foto non usate (si può tenerne qualcuna)', async () => {
+  await page.goto('admin/#/foto');
+  const box = page.locator('[data-photo-cleanup]');
+  await expect(box).toBeVisible();
+  const unused = await page.locator('figcaption:has-text("Non usata") .font-mono').allTextContents();
+  test.skip(unused.length < 2, 'servono almeno due foto non usate');
+  await box.getByRole('button', { name: /Togli le foto non usate/ }).click();
+  const dialog = page.locator('[data-cleanup-dialog]');
+  await expect(dialog.locator('input[type="checkbox"]')).toHaveCount(unused.length);
+  // la prima si tiene
+  await dialog.locator('label', { hasText: unused[0] }).locator('input').uncheck();
+  await dialog.getByRole('button', { name: `Togli ${unused.length - 1} foto` }).click();
+  await expect(dialog).toBeHidden({ timeout: 15_000 });
+  expect(state.buffer(`src/assets/foto/${unused[0]}`)).not.toBeNull();
+  for (const n of unused.slice(1)) expect(state.buffer(`src/assets/foto/${n}`)).toBeNull();
+  expect(state.messages().at(-1)).toContain('Tolte foto non usate');
+  // le foto usate dalle schede non si toccano
+  await expect(page.locator('figcaption:has-text("Non usata")')).toHaveCount(1);
+});
+
+test('completezza delle schede: lista di controllo e «Meno complete prima»', async () => {
+  const r = routeWithPitches;
+  await page.goto(`admin/#/vie/${r.id}`);
+  const box = page.locator('[data-completeness]');
+  await expect(box.locator('[data-completeness-score]')).toHaveText(new RegExp(`^\\d+ su 10$`));
+  await page.goto('admin/#/vie');
+  await page.selectOption('[data-routes-order]', 'complete');
+  const scores = await page.locator('[data-score]').allTextContents();
+  const nums = scores.map(t => Number(t.replace(/[^\d/]/g, '').split('/')[0]));
+  expect(nums).toEqual([...nums].sort((a, b) => a - b));
+});
+
+test('segnalazioni: elenco, pubblica come avviso, archivia', async () => {
+  const r = routeWithPitches;
+  const { report } = validate({ v: 1, route: r.id, routeName: r.data.name, type: 'chiodi', where: 'L1', text: 'Manca la piastrina del secondo spit', name: 'Anna', photos: [] });
+  state.issues.push({ number: 41, title: 'x', body: issueBody(report, [], 'esempio/guida'), labels: ['segnalazione'], state: 'open', created_at: '2026-12-07T10:00:00Z', comments: [] });
+  state.issues.push({ number: 42, title: 'issue scritta a mano', body: 'Non viene dal modulo', labels: ['segnalazione'], state: 'open', created_at: '2026-12-06T10:00:00Z', comments: [] });
+  await page.goto('admin/#/segnalazioni');
+  const item = page.locator('[data-report="41"]');
+  await expect(item).toContainText(r.data.name);
+  await expect(item).toContainText('Chiodi o soste · L1');
+  await expect(page.locator('[data-report]')).toHaveCount(1);
+  await item.getByRole('button', { name: /Manca la piastrina/ }).click();
+  await item.getByRole('button', { name: 'Pubblica come avviso' }).click();
+  await expect(page).toHaveURL(new RegExp(`#/vie/${r.id}$`));
+  await expect(page.locator('[data-prefill-alert]')).toBeVisible();
+  const box = page.locator('section:has(h2:has-text("Avvisi sulle condizioni"))');
+  await expect(box.locator('label:has-text("Testo dell\'avviso") textarea').first()).toHaveValue('Chiodi o soste (L1): Manca la piastrina del secondo spit');
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  expect(yamlOf(`src/content/vie/${r.id}.yaml`).alerts[0]).toMatchObject({ level: 'attenzione', text: 'Chiodi o soste (L1): Manca la piastrina del secondo spit' });
+
+  await page.goto('admin/#/segnalazioni');
+  await page.locator('[data-report="41"] > button').click();
+  await page.locator('[data-report="41"]').getByRole('button', { name: 'Archivia' }).click();
+  const confirmBox = page.locator('[data-report="41"] [data-archive-confirm]');
+  await expect(confirmBox).toBeVisible();
+  await expect(confirmBox.locator('input[type="checkbox"]')).toHaveCount(0); // senza foto non c'è la scelta
+  await confirmBox.getByRole('button', { name: 'Archivia' }).click();
+  await expect(page.locator('[data-report]')).toHaveCount(0);
+  expect(state.issues.find(i => i.number === 41)).toMatchObject({ state: 'closed' });
+  expect(state.issues.find(i => i.number === 41).comments).toHaveLength(1);
+});
+
+test('segnalazioni: foto nella galleria della scheda e cancellate archiviando', async () => {
+  const r = routeWithPitches;
+  const jpeg = readFileSync(new URL(`../../src/assets/foto/${readdirSync(new URL('../../src/assets/foto/', import.meta.url)).find(f => f.endsWith('.jpg'))}`, import.meta.url));
+  const paths = ['foto/2026-12-07-10-00-00-prova-abcde-1.jpg', 'foto/2026-12-07-10-00-00-prova-abcde-2.jpg'];
+  state.seedBranch('segnalazioni', { [paths[0]]: jpeg, [paths[1]]: jpeg, 'foto/altra.jpg': jpeg, 'foto/senza-permesso-1.jpg': jpeg });
+  const { report } = validate({ v: 1, route: r.id, routeName: r.data.name, type: 'roccia', where: 'L2', text: 'Blocco instabile a metà tiro', photos: ['/9j/AA=='], photoOk: true });
+  const { report: noOk } = validate({ v: 1, route: r.id, routeName: r.data.name, type: 'roccia', text: 'Foto senza permesso', photos: ['/9j/AA=='] });
+  state.issues.push({ number: 52, title: 'y', body: issueBody(noOk, ['foto/senza-permesso-1.jpg'], 'esempio/guida'), labels: ['segnalazione'], state: 'open', created_at: '2026-12-06T10:00:00Z', comments: [] });
+  state.issues.push({ number: 51, title: 'x', body: issueBody(report, paths, 'esempio/guida', new Date('2026-12-07T10:00:00Z')), labels: ['segnalazione'], state: 'open', created_at: '2026-12-07T10:00:00Z', comments: [] });
+  const galleryBefore = yamlOf(`src/content/vie/${r.id}.yaml`).gallery || [];
+
+  await page.goto('admin/#/vie'); // il test prima finisce già sulle segnalazioni: così l'elenco si ricarica
+  await page.goto('admin/#/segnalazioni');
+  // senza permesso: niente pulsante per la galleria, solo l'avviso
+  await page.locator('[data-report="52"] > button').click();
+  await expect(page.locator('[data-report="52"] [data-no-photo-ok]')).toBeVisible();
+  await expect(page.locator('[data-report="52"]').getByRole('button', { name: 'Metti nella galleria della scheda' })).toHaveCount(0);
+  const item = page.locator('[data-report="51"]');
+  await page.locator('[data-report="51"] > button').click();
+  await expect(item.locator('[data-report-photo]')).toHaveCount(2);
+  await item.locator('[data-report-photo="0"]').getByRole('button', { name: 'Metti nella galleria della scheda' }).click();
+  await expect(page).toHaveURL(new RegExp(`#/vie/${r.id}$`));
+  await expect(page.locator('[data-prefill-photo]')).toBeVisible();
+  await expect(page.locator('[data-prefill-alert]')).toHaveCount(0);
+  await saveAndWait(page.locator('button:has-text("Salva e pubblica")').first());
+  const gallery = yamlOf(`src/content/vie/${r.id}.yaml`).gallery;
+  expect(gallery).toHaveLength(galleryBefore.length + 1);
+  const added = gallery[gallery.length - 1];
+  expect(added.caption).toBe('Roccia instabile (L2)');
+  expect(added.src).toMatch(new RegExp(`segnalazione-${r.id}-2026-12-07-1\\.jpg$`));
+  expect(state.buffer(`src/assets/foto/${added.src.split('/').pop()}`)).not.toBeNull();
+
+  await page.goto('admin/#/segnalazioni');
+  await page.locator('[data-report="51"] > button').click();
+  await page.locator('[data-report="51"]').getByRole('button', { name: 'Archivia' }).click();
+  const confirmBox = page.locator('[data-report="51"] [data-archive-confirm]');
+  await expect(confirmBox.locator('input[type="checkbox"]')).toBeChecked();
+  await confirmBox.getByRole('button', { name: 'Archivia' }).click();
+  await expect(page.locator('[data-report]')).toHaveCount(1);
+  await expect.poll(() => state.branchFiles('segnalazioni').sort()).toEqual(['foto/altra.jpg', 'foto/senza-permesso-1.jpg']);
+  expect(state.issues.find(i => i.number === 51).comments[0]).toContain('Foto cancellate');
+  // La copia nella guida resta
+  expect(state.buffer(`src/assets/foto/${added.src.split('/').pop()}`)).not.toBeNull();
+});
+
+test('nessun errore JavaScript durante i test', async () => {
+  expect(errors).toEqual([]);
+});

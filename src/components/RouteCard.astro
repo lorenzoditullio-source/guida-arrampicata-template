@@ -1,0 +1,124 @@
+---
+import { beautyValue, OVERALL_NAMES, overallClass } from '../lib/route-info.js';
+import type { CollectionEntry } from 'astro:content';
+import { gradeBadgeClass, url, sectorTitle } from '../lib/data.js';
+import { ALERT_LEVELS, activeAlerts, closedUntil as closedUntilOf, isoDay } from '../lib/alerts.js';
+import { exposureCardinals } from '../lib/grades.js';
+import { gradeInfo, cragLength } from '../lib/crag.js';
+import { cragClimbIds } from '../lib/climbs.js';
+import { exposureAzimuth } from '../lib/sun.js';
+import { parseMinutes } from '../lib/sorting.js';
+
+interface Props { route: CollectionEntry<'vie'> }
+const { route } = Astro.props;
+const r = route.data;
+const isCrag = r.type === 'falesia';
+// Falesia: gradi dalla via più facile alla più difficile; via: grado massimo
+const grade = gradeInfo(r);
+const search = [r.name, r.sectorLabel, grade.label, r.openers, r.summary].join(' ').toLowerCase();
+const active = activeAlerts(r.alerts);
+// Sulla scheda si vede per primo un avviso di via chiusa, anche se ce n'è uno più recente
+const alert = active.find(a => a.level === 'chiusa') || active[0];
+// Avviso di riserva: si vede quando la chiusura scade prima della prossima pubblicazione
+// (pagina salvata offline, o prima della build notturna)
+const fallback = alert?.level === 'chiusa' && alert.until ? active.find(a => a.level !== 'chiusa') : undefined;
+// Per il filtro «Nascondi le vie chiuse»: fino a quando è chiusa (senza fine: «sempre");
+// il filtro lo confronta con la data di oggi, così un divieto scaduto non nasconde più la via
+const closedUntil = closedUntilOf(active);
+// Falesia: le spunte sono sulle singole vie; qui si vede quante ne hai salite
+const climbIds = isCrag ? cragClimbIds(route.id, r.cragRoutes) : [];
+// Vie lunghe: accanto al grado massimo la difficoltà complessiva (es. «VI+ · TD+»)
+const overall = r.type === 'multipitch' ? r.overallGrade : undefined;
+const badgeLabel = overall ? `${grade.label} · ${overall}` : grade.label;
+// Dati pratici per ordinare e per la riga sotto il riassunto
+const hasGps = Number.isFinite(r.gps.lat) && Number.isFinite(r.gps.lng);
+const az = exposureAzimuth(r.exposure);
+const approachMin = parseMinutes(r.approachTime);
+const exposureShort = r.exposure.split(/[(/]/)[0].trim();
+const overallTitle = overall ? `Grado max ${grade.label}, difficoltà complessiva ${overall} (${OVERALL_NAMES[overallClass(overall)]})` : '';
+---
+<article
+  data-route-card
+  data-route-id={route.id}
+  data-sector={r.sector.id}
+  data-type={r.type}
+  data-difficulty={r.difficultyLevel}
+  data-protection={r.protectionCategory}
+  data-search={search}
+  data-grade={grade.max ?? ''}
+  data-grade-min={grade.min ?? ''}
+  data-exposure={exposureCardinals(r.exposure).join(' ')}
+  data-alert={alert ? alert.level : undefined}
+  data-closed-until={closedUntil}
+  data-overall={r.type === 'multipitch' && r.overallGrade ? r.overallGrade : undefined}
+  data-beauty={beautyValue(r.beauty) || undefined}
+  data-climb-ids={isCrag ? climbIds.join(' ') : undefined}
+  data-name={r.name.toLowerCase()}
+  data-lat={hasGps ? r.gps.lat : undefined}
+  data-lng={hasGps ? r.gps.lng : undefined}
+  data-az={az ?? undefined}
+  data-approach-min={approachMin ?? undefined}
+  class="relative bg-white hover:border-orange-400 rounded-2xl p-4 border border-stone-200 shadow-2xs transition flex flex-col justify-between"
+>
+  <div>
+    <div class="flex items-start justify-between gap-2 mb-1.5">
+      <span class="text-[10px] font-bold uppercase tracking-wider text-stone-500 line-clamp-1">{sectorTitle(r.sectorLabel)}</span>
+      {grade.stats
+        ? <span class="shrink-0 font-mono text-xs font-extrabold px-2 py-0.5 rounded-lg border border-stone-200 bg-stone-50 text-stone-800 inline-flex items-center gap-1 whitespace-nowrap" title="Dalla via più facile alla più difficile">
+            <span class:list={['w-1.5 h-1.5 rounded-full band-dot', `band-${grade.stats.easiest.band.key}`]} aria-hidden="true"></span>{grade.stats.easiest.grade}
+            {grade.min !== grade.max && <>–<span class:list={['w-1.5 h-1.5 rounded-full band-dot', `band-${grade.stats.hardest.band.key}`]} aria-hidden="true"></span>{grade.stats.hardest.grade}</>}
+          </span>
+        : <span class:list={['shrink-0 font-mono text-xs font-extrabold px-2 py-0.5 rounded-lg border', gradeBadgeClass(badgeLabel)]} title={overallTitle || undefined}>{badgeLabel}</span>}
+    </div>
+    <h2 class="text-sm sm:text-base font-extrabold text-stone-900 leading-snug mb-1">
+      <!-- Il link copre tutta la scheda (after:absolute) -->
+      <a href={url(`via/${route.id}/`)} class="after:absolute after:inset-0 after:content-[''] focus:outline-none focus-visible:underline">{r.name}</a>
+    </h2>
+    {alert && (
+      <p data-alert-badge data-alert-until={alert.until ? isoDay(alert.until) : undefined} class:list={['text-[11px] font-bold rounded-lg px-2 py-1 mb-2 line-clamp-1', ALERT_LEVELS[alert.level].badge]}>
+        {ALERT_LEVELS[alert.level].icon} {alert.text}
+      </p>
+    )}
+    {fallback && (
+      <p data-alert-fallback hidden data-alert-until={fallback.until ? isoDay(fallback.until) : undefined} class:list={['text-[11px] font-bold rounded-lg px-2 py-1 mb-2 line-clamp-1', ALERT_LEVELS[fallback.level].badge]}>
+        {ALERT_LEVELS[fallback.level].icon} {fallback.text}
+      </p>
+    )}
+    <p class="text-xs text-stone-600 line-clamp-2 leading-relaxed mb-2">{r.summary}</p>
+    <p data-card-facts class="flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-semibold text-stone-600 mb-3">
+      <span data-card-distance hidden class="text-stone-900 font-extrabold"></span>
+      {approachMin !== null && <span title="Avvicinamento"><span aria-hidden="true">🥾</span> {approachMin} min</span>}
+      {exposureShort && <span title="Esposizione"><span aria-hidden="true">🧭</span> {exposureShort}</span>}
+      <span data-card-sun hidden class="text-amber-700"></span>
+    </p>
+  </div>
+
+  <div class="pt-2.5 border-t border-stone-100 flex items-center justify-between gap-2">
+    <div class="flex items-center gap-1.5 flex-wrap">
+      <span class:list={['text-[10px] font-bold px-2 py-0.5 rounded-md', isCrag ? 'bg-blue-50 text-blue-700' : 'bg-orange-50 text-orange-700']}>
+        {isCrag ? 'Falesia' : `${r.pitchesCount} ${r.pitchesCount === 1 ? 'tiro' : 'tiri'}`}
+      </span>
+      <span class="text-[11px] font-semibold text-stone-500">{isCrag ? cragLength(r.cragRoutes, r.length) : r.length}</span>
+    </div>
+    {isCrag ? (
+      climbIds.length > 0 && (
+        <span data-progress-of={climbIds.join(' ')} title="Vie salite in questa falesia" class="crag-progress relative z-10 px-2.5 py-1 rounded-lg text-[11px] font-bold border bg-stone-50 text-stone-500 border-stone-200">
+          ✓ <span data-progress-text>0/{climbIds.length}</span>
+        </span>
+      )
+    ) : (
+      <button
+        type="button"
+        data-toggle-completed={route.id}
+        data-label-on="✓ Salita"
+        data-label-off="Segna"
+        data-class-on="bg-emerald-600 text-white border-emerald-600"
+        data-class-off="bg-stone-50 text-stone-500 border-stone-200 hover:border-emerald-400"
+        aria-pressed="false"
+        class="relative z-10 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition bg-stone-50 text-stone-500 border-stone-200 hover:border-emerald-400"
+      >
+        <span data-label>Segna</span>
+      </button>
+    )}
+  </div>
+</article>

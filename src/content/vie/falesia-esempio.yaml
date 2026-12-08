@@ -1,0 +1,77 @@
+# Falesia di esempio (inventata): mostra l'elenco delle vie diviso in settori.
+# Cancellala o modificala dall'editor quando inserisci le tue falesie.
+ordine: 20
+type: falesia
+sector: parete-esempio
+sectorLabel: Parete di esempio — Falesia bassa
+name: Falesia di Esempio
+openers: Attrezzata da chiodatori di esempio
+difficultyLevel: facile
+length: 8 vie (2 settori)
+pitchesCount: 8
+protectionType: Fix inox
+protectionCategory: sport
+exposure: Est
+season: Tutto l'anno
+altitude: 700 m s.l.m.
+gear: Corda da 60 m, 12 rinvii
+beauty: 3
+gps:
+  lat: 42.4991
+  lng: 12.8992
+  note: Base della falesia (coordinate di esempio)
+parking: parcheggio-esempio
+photo:
+  src: ../../assets/foto/falesia-esempio.jpg
+  caption: La falesia d'esempio (disegno)
+summary: Scheda inventata per mostrare come appare una falesia nella guida, con le vie divise in due settori.
+approach: Dal parcheggio prendere il sentiero a sinistra fino alla falesia (5 min). Testo di esempio.
+descent: Calata dalle catene.
+approachTrack:
+  - - 42.49985
+    - 12.90102
+  - - 42.49952
+    - 12.90031
+  - - 42.4991
+    - 12.8992
+cragRoutes:
+  - name: Prima via
+    grade: 4c
+    meters: 15m
+    stars: "+"
+    sectorTag: Settore Sole
+  - name: Seconda via
+    grade: 5a
+    meters: 18m
+    stars: "++"
+    sectorTag: Settore Sole
+  - name: Terza via
+    grade: 5c
+    meters: 20m
+    stars: "++"
+    sectorTag: Settore Sole
+  - name: Quarta via
+    grade: 6a
+    meters: 22m
+    stars: "+++"
+    sectorTag: Settore Sole
+  - name: Quinta via
+    grade: 5b
+    meters: 16m
+    stars: ""
+    sectorTag: Settore Ombra
+  - name: Sesta via
+    grade: 6a+
+    meters: 25m
+    stars: "++"
+    sectorTag: Settore Ombra
+  - name: Settima via
+    grade: 6b
+    meters: 25m
+    stars: "+++"
+    sectorTag: Settore Ombra
+  - name: Ottava via
+    grade: 7a
+    meters: 28m
+    stars: "++"
+    sectorTag: Settore Ombra

@@ -1,0 +1,176 @@
+---
+// "Come si usa": installazione sulla Home del telefono e guida rapida alle funzioni.
+import Base from '../layouts/Base.astro';
+import { getGuide, url } from '../lib/data.js';
+import { iconPaths } from '../lib/icons.js';
+import { appNameOf } from '../lib/theme.js';
+
+const guide = await getGuide();
+// Il modulo «Segnala un problema» c'è solo se il servizio delle segnalazioni è configurato
+const reportsOn = !!guide.reportsUrl && guide.sections.report !== false;
+const sections = [
+  { id: 'oggi', icon: '🏠', title: 'La Home: com\'è oggi', items: [
+    'In cima alla Home, <strong>«Oggi»</strong> riassume quello che serve prima di partire: il <strong>meteo dei prossimi 3 giorni</strong> sulla zona, gli <strong>avvisi</strong> attivi (vie chiuse, chiodatura, sentieri) e l\'ultima <strong>novità</strong> della guida.',
+    'Da lì vai subito a <strong>«Le mie salite»</strong> o a <strong>«Vicino a me»</strong>, che apre l\'elenco con le vie più vicine a dove sei.',
+  ] },
+  { id: 'offline', icon: '📶', title: 'Usarla senza internet', items: [
+    'Basta aprire la guida una volta con internet: le pagine restano sul telefono e funzionano anche in parete, senza campo.',
+    'Per avere anche <strong>foto, schizzi e mappe dei sentieri</strong>, premi <strong>«Scarica tutto per l\'offline»</strong> (nella Home o toccando il bollino in alto) quando sei sotto Wi-Fi: circa 11 MB.',
+    'Il bollino in alto dice com\'è la copia: <strong>«Pronta offline»</strong> (verde) = tutto salvato; <strong>«Offline parziale»</strong> = pagine salvate, foto e mappe ancora da scaricare. Toccalo per vedere i dettagli.',
+    'Le mappe salvate sono quelle della zona della guida, vista «Sentieri». Anche senza mappa il sentiero arancione e «Dove sono» funzionano.',
+    '<strong>Su iPhone e iPad installa la guida sulla Home</strong>: se la usi solo da Safari, dopo 7 giorni senza aprirla Safari cancella i dati del sito, salite comprese. E ogni tanto fai «Esporta le mie salite».',
+    'Quando la guida viene aggiornata, il telefono scarica da solo la nuova versione alla prima apertura con internet.',
+    'Le <strong>schede in PDF</strong> già aperte una volta con internet si riaprono anche senza campo; quelle salvate in «File» le trovi sempre lì.',
+  ] },
+  { id: 'cercare', icon: '🔎', title: 'Trovare una via o una falesia', items: [
+    'Dalla <strong>mappa</strong> nella Home: tocca un segnaposto e poi «Vedi schede» per le vie di quel settore, oppure «Naviga» per arrivare al parcheggio.',
+    'Da <strong>Elenco</strong>: scegli il settore, cerca per nome oppure usa i pulsanti Multipitch, Falesie, Classiche facili, Trad.',
+    'In <strong>«Filtri avanzati»</strong> scegli il grado da… a… e l\'esposizione (sole al mattino, al pomeriggio…). Il filtro resta nell\'indirizzo: puoi condividerlo.',
+    'I filtri attivi compaiono come <strong>etichette</strong> sopra l\'elenco: tocca la ✕ di un\'etichetta per toglierlo, oppure «Togli tutti».',
+    'Con <strong>«Ordina»</strong> scegli come mettere in fila le schede: ordine della guida, <strong>più vicine a me</strong>, <strong>al sole adesso</strong> (più ore di sole da ora a sera), avvicinamento più breve, grado, bellezza o nome.',
+    '<strong>«Più vicine a me»</strong> chiede la posizione al telefono solo in quel momento e scrive su ogni scheda quanti km mancano (in linea d\'aria). La posizione non viene salvata né inviata.',
+    'Su ogni scheda dell\'elenco vedi anche <strong>avvicinamento</strong>, <strong>esposizione</strong> e, quando si sa, <strong>quando batte il sole oggi</strong>.',
+    'Se i filtri non trovano niente, la guida ti dice <strong>quale filtro togliere</strong> per ritrovare più vie.',
+    'L\'elenco <strong>si ricorda</strong> filtri e ordine per qualche ora: se apri una scheda e torni indietro, ritrovi tutto com\'era.',
+  ] },
+  { id: 'meteo', icon: '🌤️', title: 'Sole e meteo sulla parete', items: [
+    'Nelle schede con il punto dell\'attacco c\'è la parte <strong>«Sole e meteo»</strong>. La barra gialla mostra le ore in cui il <strong>sole batte sulla parete</strong>, dall\'alba al tramonto. Il segno verticale è l\'ora attuale.',
+    'Con i pulsanti <strong>Oggi · Estate · Inverno</strong> confronti le stagioni: utile per scegliere una parete fresca d\'estate o al sole d\'inverno.',
+    'Il calcolo usa <strong>l\'esposizione della parete e la posizione del sole</strong>: è indicativo, perché non tiene conto di montagne vicine, alberi o nuvole.',
+    'Il <strong>meteo all\'attacco</strong> mostra 3 giorni: tempo, temperature, probabilità di pioggia e vento, con un consiglio in una riga. Le previsioni sono di Open-Meteo.',
+    'Senza rete vedi l\'ultima previsione scaricata, con l\'ora in cui era aggiornata.',
+  ] },
+  { id: 'via', icon: '🧗', title: 'La scheda di una via lunga', items: [
+    'In alto trovi grado, sviluppo, numero di tiri, esposizione e tempi in una riga. Sul telefono i pulsanti <strong>Schizzo · Tiri · Discesa · Mappa · Materiale</strong> portano subito alla parte che ti serve.',
+    'Lo <strong>schizzo</strong> resta accanto alla relazione (sul computer non scorre via). Mostra la via, le soste e, quando ci sono, varianti, discesa, calate in doppia e passi chiave: la legenda sotto spiega i simboli.',
+    'La relazione è un <strong>percorso</strong>: attacco → tiri → discesa. <strong>Tocca un tiro</strong> e si illumina in giallo sullo schizzo; tocca una sosta sullo schizzo e si apre il tiro che finisce lì.',
+    'Spunta i <strong>tiri saliti</strong>: sullo schizzo diventano grigi e la sosta dove sei pulsa in giallo («Sei alla sosta S2»). Le vie lunghe possono avere più parti: passa dall\'una all\'altra con le schede sopra lo schizzo.',
+    '<strong>«Tutto schermo»</strong> apre lo schizzo grande: ingrandisci con due dita (o con + e −), trascina per spostarti, tocca una sosta per leggere il tiro e spuntarlo senza uscire.',
+    'In fondo, <strong>«Come arrivare»</strong>: mappa con parcheggio, sentiero di accesso (arancione), attacco e, se disegnato, il <strong>sentiero di discesa</strong> (azzurro tratteggiato). Con <strong>«Dove sono»</strong> vedi la tua posizione anche senza campo.',
+    '<strong>«Apri il sentiero in Mapy.cz»</strong> importa in Mapy.cz i sentieri esatti disegnati nella guida, accesso e discesa (serve un account Mapy.cz gratuito); senza sentiero disegnato Mapy.cz calcola il percorso a piedi fino all\'attacco. <strong>«Al parcheggio»</strong> ti porta in auto; la <strong>traccia GPX</strong> (accesso e, se disegnata, discesa) si apre in qualsiasi app.',
+    'Le <strong>coordinate</strong> dell\'attacco si copiano o si aprono con «Naviga» nell\'app delle mappe.',
+    '<strong>«Segna come salita»</strong> la aggiunge alle tue salite. <strong>«Condividi»</strong> manda il link a un compagno.',
+    '<strong>«In parete»</strong> mostra un tiro alla volta, scritto grande, con lo schermo sempre acceso: vedi <a href="#parete" class="font-bold underline">«In parete: un tiro alla volta»</a>.',
+    'Il pulsante con la <strong>stampante</strong>, accanto a «Condividi», prepara la scheda da portare in parete, su carta o in PDF: vedi <a href="#stampa" class="font-bold underline">«Stampare la scheda o salvarla in PDF»</a>.',
+  ] },
+  { id: 'parete', icon: '⛰️', title: 'In parete: un tiro alla volta', items: [
+    'Nelle vie lunghe tocca <strong>«In parete»</strong>, in alto nella scheda. Si apre una vista scura con testo grande, leggibile anche al sole e con i guanti.',
+    'Vedi <strong>un tiro alla volta</strong>: nome, grado, lunghezza, protezioni, descrizione e la sosta dove arrivi. Passa al tiro prima o dopo con i due pulsanti grandi in basso.',
+    '<strong>«Segna il tiro come salito»</strong> lo spunta, come nella scheda, e passa da solo al tiro dopo. Riaprendo «In parete» riparti dal primo tiro non ancora salito.',
+    'Finché la vista è aperta <strong>lo schermo resta acceso</strong>. Se il telefono non lo permette, la guida te lo dice: allunga lo spegnimento automatico nelle impostazioni.',
+    '«Vedi sullo schizzo» chiude la vista e ti porta allo schizzo con il tiro evidenziato.',
+  ] },
+  { id: 'falesia', icon: '🪨', title: 'La scheda di una falesia', items: [
+    'In cima i <strong>gradi dalla via più facile alla più difficile</strong>.',
+    'Il grafico <strong>«Vie per grado»</strong>: verde fino al 5c, giallo 6a–6c, blu 7a–7c, rosso dall\'8a e progetti. Tocca una barra per vedere solo le vie di quel grado.',
+    'Spunta le <strong>singole vie</strong> che hai salito: il riepilogo e il grafico mostrano quante ne hai fatte e quale ti manca.',
+    'Con <strong>«Solo vie da fare»</strong> vedi solo quelle che non hai ancora salito.',
+    'Anche la falesia ha la sua <strong>scheda da stampare</strong> (pulsante con la stampante in alto): elenco di tutte le vie con grado, lunghezza e una casella da spuntare, avvicinamento e mappa. Vedi <a href="#stampa" class="font-bold underline">«Stampare la scheda o salvarla in PDF»</a>.',
+  ] },
+  { id: 'stampa', icon: '🖨️', title: 'Stampare la scheda o salvarla in PDF', items: [
+    'Ogni via lunga e ogni falesia ha la sua <strong>scheda da stampare</strong>: aprila con il pulsante con la stampante, accanto a «Condividi».',
+    'È un foglio <strong>A4</strong> con quello che serve in parete: schizzo con legenda, <strong>tiri da spuntare a penna</strong>, discesa e calate, materiale, avvicinamento con coordinate e mappa. Per le falesie c\'è l\'elenco di tutte le vie, ognuna con la sua casella.',
+    'Il <strong>codice QR</strong> in alto riporta alla scheda online: inquadralo con il telefono per vedere avvisi e aggiornamenti.',
+    '<strong>Dal telefono</strong> tocca <strong>«Salva, stampa o condividi»</strong>: si apre il menu del telefono con il PDF già pronto. Scegli <strong>«Salva su File»</strong> per tenerlo, <strong>«Stampa»</strong> per mandarlo alla stampante, oppure WhatsApp o email per passarlo ai compagni di cordata. Funziona anche dalla guida installata sulla Home.',
+    '<strong>Dal computer</strong> scegli <strong>«Scarica il PDF»</strong>, oppure <strong>«Stampa»</strong> per stamparla subito.',
+    'Il PDF è <strong>sempre aggiornato</strong>: quando una scheda cambia, anche il suo PDF viene rifatto. In fondo al foglio trovi la data dell\'ultimo aggiornamento.',
+  ] },
+  { id: 'salite', icon: '✅', title: 'Le mie salite e la copia di sicurezza', items: [
+    'In <strong>«Salite»</strong> trovi il totale, i gradi, l\'avanzamento in ogni falesia e l\'elenco delle vie lunghe.',
+    'Le salite sono salvate <strong>solo sul tuo telefono</strong>: nessun account, nessuno le vede.',
+    'Ogni tanto premi <strong>«Esporta le mie salite»</strong>: salvi un piccolo file. Se cambi telefono, aprilo con <strong>«Importa»</strong> e scegli «Unisci».',
+  ] },
+  { id: 'altro', icon: '⚙️', title: 'Altre cose utili', items: [
+    '<strong>Avvisi</strong>: se una via è chiusa o ha un problema (chiodatura, sentiero) lo vedi in rosso o giallo sulla scheda e nell\'elenco.',
+    '<strong>Tema scuro</strong>: il pulsante con il cerchio in alto passa da automatico a scuro a chiaro.',
+    '<strong>Segnala un errore</strong> (in fondo a ogni pagina): scrivi cosa non va in una relazione, arriva direttamente a chi cura la guida.',
+    `<strong>Novità</strong>: quando la guida viene aggiornata, alla prima apertura compare un riquadro con il riassunto delle modifiche (una volta sola). Tutti gli aggiornamenti sono nella pagina <a href="${url('novita/')}" class="font-bold underline">Novità</a>, con il link anche in fondo a ogni pagina.`,
+  ] },
+  ...(reportsOn ? [{ id: 'segnala', icon: '⚠️', title: 'Segnalare un problema su una via', items: [
+    'In fondo a ogni scheda tocca <strong>«Segnala un problema su questa via»</strong>. Scegli cosa hai trovato (chiodi o soste, roccia instabile, sentiero, errore nella scheda, condizioni), indica il tiro o la via se lo sai e racconta in poche parole.',
+    'Puoi aggiungere <strong>fino a 3 foto</strong>: il telefono le prepara prima di inviarle (circa 1 MB ciascuna). Se vuoi, spunta <strong>«Puoi usare le mie foto nella guida»</strong>: senza il permesso servono solo a capire il problema. Il nome è facoltativo e, se dai il permesso, compare nella didascalia della foto. Non servono email né account.',
+    '<strong>Senza campo</strong> la segnalazione resta sul telefono e parte da sola appena torna la rete.',
+    'Chi cura la guida la legge e, se è confermata, la pubblica come <strong>avviso</strong> nella scheda. Le segnalazioni sono archiviate in modo pubblico: non scrivere dati personali.',
+  ] }] : []),
+];
+---
+<Base title="Come si usa" active={null} description={`Come installare ${guide.shortTitle} sulla Home del telefono e come usare la guida, anche offline.`}>
+  <div class="fade-in px-4 pt-5 pb-10 max-w-3xl mx-auto w-full flex flex-col gap-4">
+    <div>
+      <h1 class="text-xl sm:text-2xl font-extrabold text-stone-900 tracking-tight">Come si usa</h1>
+      <p class="text-xs text-stone-500 mt-0.5">Due minuti per metterla sul telefono e conoscerla.</p>
+    </div>
+
+    <section id="installa" aria-labelledby="installa-title" class="bg-white rounded-3xl p-5 border-2 border-orange-300 shadow-2xs scroll-mt-20">
+      <div class="flex items-start gap-3 mb-3">
+        <img src={url(iconPaths(guide).i192)} alt="" width="48" height="48" class="w-12 h-12 rounded-2xl shadow-xs shrink-0" />
+        <div>
+          <h2 id="installa-title" class="text-lg font-extrabold text-stone-900 leading-tight">Mettila sulla Home del telefono</h2>
+          <p class="text-sm text-stone-600 mt-0.5">La apri con un tocco come un'app, a schermo intero, e funziona anche senza campo. Non serve nessuno store.</p>
+        </div>
+      </div>
+
+      <p data-install-done hidden class="text-sm font-bold rounded-2xl px-4 py-3 mb-3 bg-emerald-50 text-emerald-700 border border-emerald-200">✓ Stai già usando la guida installata. Ottimo!</p>
+      <button type="button" data-install-now hidden class="w-full text-base font-extrabold text-white bg-orange-600 hover:bg-orange-500 rounded-2xl px-4 py-3.5 mb-3">⬇ Installa ora</button>
+
+      <div role="tablist" aria-label="Tipo di dispositivo" class="grid grid-cols-3 gap-1 p-1 bg-stone-100 rounded-2xl mb-4">
+        <button type="button" role="tab" id="tab-iphone" aria-controls="panel-iphone" aria-selected="true" data-install-tab="iphone" class="install-tab">iPhone / iPad</button>
+        <button type="button" role="tab" id="tab-android" aria-controls="panel-android" aria-selected="false" data-install-tab="android" class="install-tab">Android</button>
+        <button type="button" role="tab" id="tab-computer" aria-controls="panel-computer" aria-selected="false" data-install-tab="computer" class="install-tab">Computer</button>
+      </div>
+
+      <div role="tabpanel" id="panel-iphone" aria-labelledby="tab-iphone" data-install-panel="iphone">
+        <ol class="install-steps">
+          <li>Apri questa pagina con <strong>Safari</strong> (su iOS recenti va bene anche Chrome).</li>
+          <li>Tocca il pulsante <strong>Condividi</strong>
+            <span class="install-key"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0-12l-4 4m4-4l4 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7" /></svg></span>
+            in basso (su iPad in alto).</li>
+          <li>Scorri e tocca <strong>«Aggiungi alla schermata Home»</strong> <span class="install-key">＋</span>. Se non lo vedi, tocca «Modifica azioni» in fondo e aggiungilo.</li>
+          <li>Lascia il nome «{appNameOf(guide)}» e tocca <strong>«Aggiungi»</strong>.</li>
+        </ol>
+      </div>
+      <div role="tabpanel" id="panel-android" aria-labelledby="tab-android" data-install-panel="android" hidden>
+        <ol class="install-steps">
+          <li>Apri questa pagina con <strong>Chrome</strong>.</li>
+          <li>Se compare il pulsante arancione <strong>«Installa ora»</strong> qui sopra (o «Installa» in alto), toccalo e conferma. Fatto!</li>
+          <li>Altrimenti tocca il menu <span class="install-key">⋮</span> in alto a destra.</li>
+          <li>Scegli <strong>«Installa app»</strong> oppure <strong>«Aggiungi a schermata Home»</strong> e conferma.</li>
+        </ol>
+        <p class="text-xs text-stone-500 mt-2">Con Samsung Internet: menu <span class="install-key">≡</span> → «Aggiungi pagina a» → «Schermata Home».</p>
+      </div>
+      <div role="tabpanel" id="panel-computer" aria-labelledby="tab-computer" data-install-panel="computer" hidden>
+        <ol class="install-steps">
+          <li>Con <strong>Chrome</strong> o <strong>Edge</strong>: clicca l'icona <span class="install-key">⊕</span> a destra nella barra degli indirizzi, oppure il pulsante «Installa» in alto.</li>
+          <li>Con <strong>Safari su Mac</strong>: menu File → <strong>«Aggiungi al Dock»</strong>.</li>
+        </ol>
+      </div>
+
+      <div class="mt-4 rounded-2xl bg-stone-50 border border-stone-200 p-3 text-xs text-stone-600 leading-relaxed">
+        <strong class="text-stone-800">Dopo l'installazione</strong> trovi l'icona della montagna arancione tra le app. Aprila una volta con internet e premi «Scarica tutto per l'offline»: in alto comparirà «Pronta offline».
+      </div>
+    </section>
+
+    <section aria-labelledby="funzioni-title" class="flex flex-col gap-2">
+      <h2 id="funzioni-title" class="text-base font-extrabold text-stone-900 px-1 mt-2">Cosa puoi fare</h2>
+      {sections.map(s => (
+        <details id={s.id} class="help-item bg-white rounded-2xl border border-stone-200 shadow-2xs scroll-mt-20">
+          <summary class="flex items-center gap-3 p-4 cursor-pointer list-none">
+            <span class="text-xl" aria-hidden="true">{s.icon}</span>
+            <span class="flex-1 font-extrabold text-sm text-stone-900">{s.title}</span>
+            <span class="details-arrow text-stone-400 text-xs font-bold transition-transform" aria-hidden="true">▼</span>
+          </summary>
+          <ul class="px-4 pb-4 -mt-1 flex flex-col gap-2 text-sm text-stone-700 leading-relaxed list-disc pl-10">
+            {s.items.map(t => <li set:html={t} />)}
+          </ul>
+        </details>
+      ))}
+    </section>
+
+    <p class="text-xs text-stone-500 px-1">Hai un dubbio o qualcosa non funziona? Usa <strong>«Segnala un errore»</strong> qui sotto.</p>
+  </div>
+</Base>
+
+<script>
+  import { initHelpPage } from '../scripts/help.js';
+  initHelpPage();
+</script>
