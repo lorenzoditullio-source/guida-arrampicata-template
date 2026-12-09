@@ -274,8 +274,6 @@ girano anche lì, senza pubblicare nulla.
 - `/via/<id>/stampa/` — scheda da stampare (A4; non indicizzata da Google)
 - `/via/<id>/scheda-<id>.pdf` — la stessa scheda in PDF, creata dopo la build da
   `tools/make-pdfs.mjs` (vedi «Per sviluppatori»)
-- Lo strumento per spostare i pin della mappa si attiva con `?calibra` sulla home: trascina i pin,
-  copia le coordinate e incollale nei file in `src/content/punti/`.
 
 ## Funzionamento offline
 
