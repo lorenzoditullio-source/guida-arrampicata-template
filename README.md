@@ -6,6 +6,11 @@ mappa, meteo e sole sulla parete, scheda da stampare, «Le mie salite», funzion
 rete**. Si aggiorna da un **editor web protetto da password**, anche dal telefono, senza
 scrivere codice.
 
+**Se usi il modello, metti una stella ⭐ al repository** (in alto a destra) o apri una
+[issue](https://github.com/lorenzoditullio-source/guida-arrampicata-template/issues) con il link
+alla tua guida: mi fa piacere sapere dove viene usato. In fondo a ogni pagina del sito c'è un
+piccolo «Sito creato con il modello libero guida-arrampicata-template»: puoi lasciarlo, grazie!
+
 I contenuti presenti (via, spigolo, falesia, settore, capitoli e disegni) sono **di esempio e
 inventati**: servono a vedere come funziona tutto e vanno sostituiti con i tuoi.
 
