@@ -217,7 +217,7 @@ da GitHub (icona ✏️ sul file → **Commit changes**): dopo circa 2 minuti il
 |---|---|---|
 | Vie e falesie | `src/content/vie/<id>.yaml` | un file per scheda; il nome del file è l'indirizzo (`/via/<id>/`) |
 | Capitoli introduttivi | `src/content/capitoli/<id>.md` | intestazione YAML + testo Markdown |
-| Settori | `src/content/settori/<id>.yaml` | nome, esposizione, avvicinamento |
+| Settori | `src/content/settori/<id>.yaml` | nome, esposizione, avvicinamento, presentazione e avvertenza |
 | Pin della mappa | `src/content/punti/<id>.yaml` | settori e parcheggi con coordinate |
 | Copertina, autore, bibliografia, personalizzazione (nome dell'app, colore, barra, icona, parti del sito) | `src/content/guida/info.yaml` | icona dell'app: immagine in `src/content/guida/` |
 | Foto | `src/assets/foto/` | JPG/PNG a piena risoluzione: le versioni leggere vengono create in automatico |

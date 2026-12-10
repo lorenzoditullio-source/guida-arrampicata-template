@@ -6,3 +6,8 @@ shortName: Parete di esempio
 exposure: Sud / Est
 approachTime: 5–15 min
 parkingName: Parcheggio di esempio (P1)
+description: |-
+  Testo di esempio: presenta il settore in poche frasi. Descrivi la roccia, l’altezza delle pareti e l’ambiente, e cosa si trova qui (vie lunghe, falesia, vie *classiche* o moderne a fix).
+
+  Puoi aggiungere un cenno di storia o una curiosità. Lascia una riga vuota tra un paragrafo e l’altro; si possono usare **grassetto** e *corsivo*. Si modifica dall’editor, sezione Settori.
+warning: "Esempio di avvertenza: una zona con accesso vietato o un periodo di nidificazione da rispettare. Se non serve, lascia il campo vuoto."
