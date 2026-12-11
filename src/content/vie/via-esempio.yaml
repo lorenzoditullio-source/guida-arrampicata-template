@@ -77,6 +77,21 @@ sketchParts:
       - - 134
         - 34
     lines:
+      - kind: variante
+        name: Diedro di sinistra
+        grade: V
+        length: 35 m
+        from: S1
+        desc: Dalla prima sosta si può salire il diedro a sinistra e rientrare alla seconda sosta. Testo di esempio.
+        points:
+          - - 121
+            - 140
+          - - 106
+            - 120
+          - - 102
+            - 98
+          - - 126
+            - 84
       - kind: discesa
         points:
           - - 140
