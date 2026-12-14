@@ -2,7 +2,7 @@
 
 Un modello per pubblicare **la tua guida di arrampicata** come sito web e app per telefono,
 gratis, su GitHub Pages: vie lunghe con schizzo e tiri, falesie con settori e foto delle vie,
-mappa, meteo e sole sulla parete, «Dove vado oggi?», scheda da stampare, «Le mie salite» con
+mappa, meteo e sole sulla parete, condizioni della roccia ora per ora, «Dove vado oggi?», scheda da stampare, «Le mie salite» con
 diario, PDF, giornate da mandare ai compagni e cartolina della salita, funzionamento **senza rete**. Si aggiorna da un **editor web protetto da password**, anche dal telefono, senza
 scrivere codice.
 
@@ -393,6 +393,7 @@ npm test              # test unitari + test nel browser (richiede una build: npm
 | `src/lib/ascents.js`, `src/lib/backup.js` | Salite con data, compagni e ruolo; diario; copia di sicurezza |
 | `src/lib/transfer.js`, `src/scripts/transfer.js` | «Passa a un altro dispositivo»: le salite in un link (`…/salite/#salite=…`, compresso), in più codici QR letti con la fotocamera o nel file della copia; unione che tiene conto di quando è cambiata ogni via (le vie tolte restano tolte) |
 | `src/lib/pdf.js`, `src/lib/diary-pdf.js` | PDF scritto nel browser senza librerie (testo, linee, logo in JPEG); PDF del diario delle salite con il logo della guida |
+| `src/lib/rock-conditions.js`, `src/scripts/rock-weather.js`, `src/scripts/rock-strip.js`, `src/scripts/rock-page.js` | Condizioni della roccia ora per ora (asciutta o bagnata, condensa, temperatura della roccia, aderenza, ore migliori) in «Dove vado oggi?» e nella pagina della via. Calcolo delle condizioni con il metodo di [Grip Conditions](https://www.gripconditions.com/progetto), usato con il permesso dell'autore: vedi **Licenza**. In più l'avviso delle colate sul calcare e la correzione della pioggia (Personalizza la guida → Zona e mappa) |
 | `src/lib/where-places.js`, `src/lib/where-today.js` | «Dove vado oggi?»: i posti della guida e il giudizio del giorno (sole sulla parete, meteo, pioggia dei giorni prima, stagione, avvisi) e le vie adatte a chi guarda (niente vie già spuntate, il suo grado o poco più, prima le più belle) |
 | `src/lib/share-day.js` | Giornata da mandare ai compagni: tutta dentro il link (`…/salite/#giornata=…`), senza server |
 | `src/lib/postcard.js` | Cartolina della salita: testi e disegno su canvas (storia 1080×1920 o quadrata), JPEG creato nel browser |
@@ -426,6 +427,13 @@ cambiare il codice.
 
 - **Codice** (sito, editor, strumenti): Creative Commons CC0 1.0 Universal, pubblico dominio —
   vedi `LICENSE`. Puoi usarlo, modificarlo e ridistribuirlo come vuoi, anche senza citare la fonte.
+- **Calcolo delle condizioni della roccia** (`src/lib/rock-conditions.js`): segue il metodo di
+  [Grip Conditions](https://www.gripconditions.com/progetto) (formule, soglie, curve e parametri
+  delle rocce), che il suo autore, Giorgio Pesenti, ha permesso di usare nella guida e in questo
+  modello **solo senza scopo di lucro** e **con la citazione** «Calcolo delle condizioni con il
+  metodo di Grip Conditions» e il link alla pagina, già presenti nel sito e nel codice. Se usi il
+  modello, tieni la citazione e non usarlo a fini di lucro; altrimenti chiedi il permesso
+  all'autore o togli questa parte. La CC0 qui sopra non vale per il metodo.
 - **Contenuti di esempio** (testi e disegni in `src/content/` e `src/assets/foto/`): anche questi
   CC0, sono inventati e vanno sostituiti.
 - **I tuoi testi e le tue foto** restano tuoi: scegli tu la licenza e scrivila in
