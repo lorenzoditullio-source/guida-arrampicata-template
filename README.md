@@ -68,7 +68,7 @@ così nessuno perde i propri dati.
 Un pannello web, protetto da password, per modificare la guida da computer o da smartphone:
 
 - **Vie e falesie**: tutti i campi della scheda, tiri, vie della falesia, foto (anche scattate
-  dal telefono), coordinate GPS scelte sulla mappa; controlli in tempo reale prima del salvataggio.
+  dal telefono, anche in HEIC come quelle di iPhone: si convertono in JPG nel browser), coordinate GPS scelte sulla mappa; controlli in tempo reale prima del salvataggio.
 - **Settori delle falesie**: posizione sulla mappa, esposizione, sole, tempo dal parcheggio,
   indicazioni e foto di ogni settore; i settori scritti nelle vie compaiono da soli, cambiare
   il nome di un settore lo cambia nelle sue vie. Nella guida ogni settore ha un segnaposto
@@ -431,3 +431,5 @@ cambiare il codice.
   **Personalizza la guida** (campo licenza) e nel capitolo «Premessa, Licenza e Crediti».
   Il modello propone già CC BY-NC 4.0 (libera ma non sfruttabile a fini commerciali,
   [testo della licenza](https://creativecommons.org/licenses/by-nc/4.0/deed.it)): cambiala se preferisci.
+- **Librerie usate**: ognuna con la sua licenza (vedi `package.json`). Il convertitore delle foto
+  HEIC (`heic-to`, con libheif) è LGPL-3.0: si scarica a parte, solo quando serve.
