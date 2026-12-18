@@ -389,6 +389,7 @@ npm test              # test unitari + test nel browser (richiede una build: npm
 | `src/lib/sketch.js`, `src/lib/sketch-render.js` | Geometria e disegno SVG dello schizzo, gli stessi per guida ed editor |
 | `src/lib/data.js` | Lettura dei contenuti e controlli incrociati; `getRoutes()` lascia fuori le schede nascoste (`hidden: true`) e tutte le pagine del sito lo usano |
 | `src/lib/sun.js`, `src/lib/weather.js`, `src/lib/sorting.js` | Sole sulla parete, meteo Open-Meteo, ordinamento dell'elenco |
+| `src/lib/horizon.js`, `src/admin/components/HorizonField.jsx` | Montagne intorno alla parete: nell'editor il pulsante «Calcola l'orizzonte» scarica le quote [TINITALY](https://tinitaly.pi.ingv.it/) (INGV, celle di 10 m, CC BY 4.0, **solo Italia**: fuori dall'Italia il pulsante avvisa e il sole resta calcolato dalla sola esposizione) e salva nella scheda 72 angoli (`horizon`); sole, «Dove vado oggi?» e condizioni della roccia contano il sole solo sopra quel profilo. Nelle vie lunghe due profili: attacco e uscita |
 | `src/lib/completeness.js` | Lista di controllo «scheda completa» dell'editor |
 | `src/lib/ascents.js`, `src/lib/backup.js` | Salite con data, compagni e ruolo; diario; copia di sicurezza |
 | `src/lib/transfer.js`, `src/scripts/transfer.js` | «Passa a un altro dispositivo»: le salite in un link (`…/salite/#salite=…`, compresso), in più codici QR letti con la fotocamera o nel file della copia; unione che tiene conto di quando è cambiata ogni via (le vie tolte restano tolte) |
